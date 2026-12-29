@@ -185,6 +185,7 @@ class LocalVoiceNode(
                 while (running.get()) {
                     val socket = socketServer.accept()
                     socket.tcpNoDelay = true
+                    socket.soTimeout = 10_000
                     if (peers.size >= MAX_ROOM_MEMBERS - 1) {
                         try {
                             val out = DataOutputStream(socket.getOutputStream())
@@ -222,6 +223,7 @@ class LocalVoiceNode(
                 val socket = Socket()
                 socket.tcpNoDelay = true
                 socket.connect(java.net.InetSocketAddress(hostIp, port), 8000)
+                socket.soTimeout = 10_000
                 val peer = Peer(socket)
                 client = peer
                 synchronized(peer.output) {
@@ -232,6 +234,7 @@ class LocalVoiceNode(
                     peer.output.flush()
                 }
                 val sessionCrypto = authenticateClient(peer, clientCrypto)
+                socket.soTimeout = 0
                 peer.crypto = sessionCrypto
                 roomCrypto = sessionCrypto
                 readPeer(peer, false)
@@ -565,6 +568,7 @@ class LocalVoiceNode(
                             throw IllegalStateException("Invalid invite code")
                         }
                         peer.crypto = hostCrypto.sessionFor(challenge)
+                        peer.socket.soTimeout = 0
                         synchronized(peer.output) {
                             peer.output.writeInt(AUTH_OK)
                             peer.output.flush()
@@ -838,6 +842,7 @@ class LocalVoiceNode(
                     val socket = Socket()
                     socket.tcpNoDelay = true
                     socket.connect(java.net.InetSocketAddress(lastHostIp, lastHostPort), 5000)
+                    socket.soTimeout = 10_000
                     val peer = Peer(socket)
                     client = peer
                     synchronized(peer.output) {
@@ -848,6 +853,7 @@ class LocalVoiceNode(
                         peer.output.flush()
                     }
                     val sessionCrypto = authenticateClient(peer, pairingCrypto ?: throw IllegalStateException("Room key unavailable"))
+                    socket.soTimeout = 0
                     peer.crypto = sessionCrypto
                     roomCrypto = sessionCrypto
                     connected = true
