@@ -24,7 +24,7 @@
 | 12 | Multi-device tests, performance tuning, release build and APK | Planned |
 
 ## Current technical limits
-- The current transport is host-and-spoke TCP with raw 16 kHz mono PCM. No multi-hop mesh exists.
+- The current transport is host-and-spoke TCP with negotiated 16 kHz mono Opus or PCM fallback. No multi-hop mesh exists.
 - UDP broadcast discovery may be blocked by hotspot/AP client isolation.
 - The host controls the speaker floor; clients request permission before sending voice. This is a simple first-come grant, not a priority queue.
 - The 50-device cap is only a configured admission limit, not a tested performance guarantee.
