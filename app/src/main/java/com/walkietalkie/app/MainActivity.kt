@@ -282,16 +282,19 @@ class MainActivity : Activity() {
             }
             "outgoing" -> status.text = "Calling $person… waiting for acceptance"
             "active" -> {
-                status.text = "Private call connected"
+                status.text = "Private call connected · full duplex"
+                talkButton.visibility = android.view.View.GONE
                 endCallButton.visibility = android.view.View.VISIBLE
                 Toast.makeText(this, "Private call connected with $person", Toast.LENGTH_SHORT).show()
             }
             "rejected" -> {
                 status.text = "Private call was rejected"
+                talkButton.visibility = android.view.View.VISIBLE
                 endCallButton.visibility = android.view.View.GONE
             }
             "ended" -> {
                 status.text = "Private call ended"
+                talkButton.visibility = android.view.View.VISIBLE
                 endCallButton.visibility = android.view.View.GONE
             }
             "error" -> Toast.makeText(this, person, Toast.LENGTH_LONG).show()
