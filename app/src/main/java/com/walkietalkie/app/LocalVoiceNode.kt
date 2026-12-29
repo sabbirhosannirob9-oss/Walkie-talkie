@@ -503,7 +503,7 @@ class LocalVoiceNode(
                                 peer.output.writeUTF("App version mismatch · update both devices")
                                 peer.output.flush()
                             }
-                            return
+                            throw IllegalStateException("App version mismatch · update both devices")
                         }
                         val requestedName = peer.input.readUTF().trim().take(24).ifBlank { "Guest" }
                         val clientSupportsOpus = peer.input.readBoolean()
