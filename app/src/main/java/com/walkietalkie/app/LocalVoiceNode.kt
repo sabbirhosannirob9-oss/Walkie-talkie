@@ -44,7 +44,7 @@ class LocalVoiceNode(
     private val running = AtomicBoolean(false)
     private val ready = AtomicBoolean(false)
     private val talking = AtomicBoolean(false)
-    private val playback = PcmJitterPlayer()
+    @Volatile private var playback = PcmJitterPlayer()
     private val floorLock = Any()
     @Volatile private var server: ServerSocket? = null
     @Volatile private var client: Peer? = null
@@ -61,6 +61,7 @@ class LocalVoiceNode(
 
     fun startHost(channel: String) {
         if (!running.compareAndSet(false, true)) return
+        playback = PcmJitterPlayer()
         hosting = true
         roomName = channel.trim().ifBlank { "OPEN CHANNEL" }
         displayName = "Host"
@@ -97,6 +98,7 @@ class LocalVoiceNode(
 
     fun joinHost(hostIp: String, port: Int = PORT, name: String = "Guest") {
         if (!running.compareAndSet(false, true)) return
+        playback = PcmJitterPlayer()
         hosting = false
         displayName = name.trim().ifBlank { "Guest" }.take(24)
         executor.execute {
