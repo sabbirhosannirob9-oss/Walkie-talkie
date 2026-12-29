@@ -9,12 +9,12 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import java.net.NetworkInterface
 
 class MainActivity : Activity() {
     private val bg = Color.rgb(8, 14, 25)
@@ -22,16 +22,21 @@ class MainActivity : Activity() {
     private val accent = Color.rgb(42, 211, 190)
     private lateinit var status: TextView
     private lateinit var node: LocalVoiceNode
-    private var roomName = "OPEN CHANNEL"
+    private lateinit var talkButton: Button
+    private val roomName = "OPEN CHANNEL"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         node = LocalVoiceNode(
-            onStatus = { message -> runOnUiThread { status.text = message } },
-            onVoice = { samples -> runOnUiThread { /* UI stays responsive; audio is handled by node */ } }
+            onStatus = { message -> runOnUiThread {
+                status.text = message
+                talkButton.isEnabled = node.isReady()
+                talkButton.alpha = if (talkButton.isEnabled) 1f else 0.45f
+            } },
+            onVoice = { /* Audio playback is handled by LocalVoiceNode. */ }
         )
-        requestAudioPermission()
         render()
+        requestAudioPermission()
     }
 
     private fun render() {
@@ -40,31 +45,29 @@ class MainActivity : Activity() {
             setPadding(24, 28, 24, 24)
             setBackgroundColor(bg)
         }
-        val brand = TextView(this).apply {
+        root.addView(TextView(this).apply {
             text = "WALKIE"
             textSize = 13f
             letterSpacing = 0.24f
             setTextColor(accent)
             typeface = Typeface.DEFAULT_BOLD
-        }
-        root.addView(brand)
-
+        })
         root.addView(TextView(this).apply {
-            text = "Talk without limits."
-            textSize = 28f
+            text = "Talk nearby. Stay connected."
+            textSize = 27f
             setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setPadding(0, 12, 0, 4)
         })
         root.addView(TextView(this).apply {
-            text = "LOCAL • PRIVATE • INTERNET-FREE"
+            text = "LOCAL  •  PRIVATE  •  INTERNET-FREE"
             textSize = 11f
             letterSpacing = 0.12f
             setTextColor(Color.LTGRAY)
         })
 
         status = TextView(this).apply {
-            text = "Ready · connect to the same Wi-Fi / hotspot"
+            text = "Ready · connect phones to the same Wi-Fi / hotspot"
             textSize = 13f
             setTextColor(accent)
             setPadding(16, 16, 16, 16)
@@ -75,8 +78,10 @@ class MainActivity : Activity() {
         root.addView(sectionTitle("YOUR NETWORK"))
         val host = actionButton("START A CHANNEL  ·  HOST")
         host.setOnClickListener {
-            if (hasAudioPermission()) node.startHost(roomName)
-            else requestAudioPermission()
+            if (hasAudioPermission()) {
+                node.startHost(roomName)
+                status.text = "Starting channel… Host IP: ${localIpv4Address()}"
+            } else requestAudioPermission()
         }
         root.addView(host)
 
@@ -88,6 +93,8 @@ class MainActivity : Activity() {
             setSingleLine(true)
             setPadding(16, 14, 16, 14)
             setBackgroundColor(panel)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_URI
         }
         root.addView(address, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 12 })
 
@@ -96,13 +103,15 @@ class MainActivity : Activity() {
             val ip = address.text.toString().trim()
             if (ip.isBlank()) {
                 Toast.makeText(this, "Enter the host phone's local IP address", Toast.LENGTH_LONG).show()
-            } else if (hasAudioPermission()) node.joinHost(ip)
-            else requestAudioPermission()
+            } else if (hasAudioPermission()) {
+                node.joinHost(ip)
+                status.text = "Connecting to $ip…"
+            } else requestAudioPermission()
         }
         root.addView(join)
 
         root.addView(sectionTitle("PUSH TO TALK"))
-        val talk = Button(this).apply {
+        talkButton = Button(this).apply {
             text = "HOLD TO TRANSMIT"
             textSize = 15f
             letterSpacing = 0.08f
@@ -110,11 +119,17 @@ class MainActivity : Activity() {
             setBackgroundColor(accent)
             isAllCaps = false
             minHeight = 76
+            isEnabled = false
+            alpha = 0.45f
             setOnTouchListener { _, event ->
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
-                        if (hasAudioPermission()) node.startTalking()
-                        text = "TRANSMITTING…"
+                        if (node.isReady() && hasAudioPermission()) {
+                            node.startTalking()
+                            text = "TRANSMITTING…"
+                        } else {
+                            Toast.makeText(this@MainActivity, "Connect to a channel first", Toast.LENGTH_SHORT).show()
+                        }
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -126,24 +141,40 @@ class MainActivity : Activity() {
                 }
             }
         }
-        root.addView(talk, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10 })
+        root.addView(talkButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10 })
 
-        val stop = TextView(this).apply {
+        root.addView(TextView(this).apply {
             text = "DISCONNECT"
             gravity = Gravity.CENTER
             textSize = 12f
             setTextColor(Color.LTGRAY)
             setPadding(16, 22, 16, 12)
-            setOnClickListener { node.stop(); status.text = "Disconnected" }
-        }
-        root.addView(stop)
+            setOnClickListener {
+                node.stop()
+                status.text = "Disconnected"
+                talkButton.isEnabled = false
+                talkButton.alpha = 0.45f
+                talkButton.text = "HOLD TO TRANSMIT"
+            }
+        })
         root.addView(TextView(this).apply {
-            text = "Nearby devices must be on the same hotspot or Wi-Fi network. Mesh relay and Wi-Fi Direct discovery are planned for the next build."
+            text = "Room capacity target: ${LocalVoiceNode.MAX_ROOM_MEMBERS} devices including host. Actual performance depends on the hotspot and phones."
             textSize = 11f
             setTextColor(Color.GRAY)
             setPadding(0, 12, 0, 0)
         })
         setContentView(root)
+    }
+
+    private fun localIpv4Address(): String {
+        return try {
+            NetworkInterface.getNetworkInterfaces().toList()
+                .flatMap { it.inetAddresses.toList() }
+                .firstOrNull { !it.isLoopbackAddress && it is java.net.Inet4Address }
+                ?.hostAddress ?: "not available"
+        } catch (_: Exception) {
+            "not available"
+        }
     }
 
     private fun sectionTitle(value: String) = TextView(this).apply {
@@ -164,11 +195,27 @@ class MainActivity : Activity() {
     }
 
     private fun hasAudioPermission(): Boolean =
-        Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        Build.VERSION.SDK_INT < 23 ||
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun requestAudioPermission() {
         if (Build.VERSION.SDK_INT >= 23 && !hasAudioPermission()) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 41) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            Toast.makeText(
+                this,
+                if (granted) "Microphone permission granted" else "Microphone permission is required",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
