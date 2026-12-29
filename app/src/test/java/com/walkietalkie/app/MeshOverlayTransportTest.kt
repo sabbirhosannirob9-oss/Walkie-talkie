@@ -17,9 +17,9 @@ class MeshOverlayTransportTest {
         val aPort = freePort()
         val bPort = freePort()
         val cPort = freePort()
-        val a = MeshOverlayTransport({ _, _ -> }) {}
-        val b = MeshOverlayTransport({ _, _ -> }) {}
-        val c = MeshOverlayTransport({ payload, _ -> actual.set(payload); received.countDown() }) {}
+        val a = MeshOverlayTransport({ _, _ -> }, {}, aPort)
+        val b = MeshOverlayTransport({ _, _ -> }, {}, bPort)
+        val c = MeshOverlayTransport({ payload, _ -> actual.set(payload); received.countDown() }, {}, cPort)
 
         try {
             a.start(invite)
