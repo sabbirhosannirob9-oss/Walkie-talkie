@@ -23,6 +23,8 @@ internal class RoomCrypto private constructor(private val key: ByteArray) {
     fun verifyProof(challenge: ByteArray, proof: ByteArray): Boolean =
         MessageDigest.isEqual(hmac(challenge), proof)
 
+    fun sessionFor(challenge: ByteArray): RoomCrypto = RoomCrypto(hmac(challenge))
+
     @Synchronized
     fun encrypt(plain: ByteArray): ByteArray {
         val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes)
@@ -36,7 +38,7 @@ internal class RoomCrypto private constructor(private val key: ByteArray) {
     fun decrypt(packet: ByteArray): ByteArray {
         require(packet.size >= NONCE_BYTES + TAG_BYTES) { "Encrypted audio frame is too short" }
         val nonce = packet.copyOfRange(0, NONCE_BYTES)
-        val nonceKey = nonce.joinToString("") { "%02x".format(it) }
+        val nonceKey = nonce.joinToString("") { "%02x".format(it.toInt() and 0xff) }
         require(!seenNonces.contains(nonceKey)) { "Repeated encrypted audio frame" }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
@@ -64,7 +66,7 @@ internal class RoomCrypto private constructor(private val key: ByteArray) {
 
         fun createHost(): Pair<RoomCrypto, String> {
             val raw = ByteArray(16).also(random::nextBytes)
-            val code = raw.joinToString("") { "%02X".format(it) }
+            val code = raw.joinToString("") { "%02X".format(it.toInt() and 0xff) }
             return RoomCrypto(MessageDigest.getInstance("SHA-256").digest(raw)) to code
         }
 
