@@ -16,11 +16,11 @@
 | 4 | Push-to-talk floor control: one active speaker | Host-authoritative grant/release added; CI/device verification pending |
 | 5 | Private one-to-one voice calls | Host-routed full-duplex signaling/audio added; CI and multi-device tests pending |
 | 6 | Bounded PCM playback queue, echo/noise processing and audio tuning | Queue + platform AEC/NS hooks added; CI/device tuning pending |
-| 7 | Wi-Fi Direct discovery and peer connections | Initial controller/UI added: create group, discover peers, connect selected peer and route TCP voice through group owner; CI and multi-device verification pending |
+| 7 | Wi-Fi Direct discovery and peer connections | Initial controller/UI added: create group, discover peers, connect selected peer and route TCP voice through group owner; Android 6–12 discovery now checks that Location services are enabled; CI and multi-device verification pending |
 | 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Planned |
 | 9 | Pairing, identity, encrypted sessions and replay protection | Planned |
 | 10 | Android foreground service and screen-off/background operation | Microphone foreground service added; Activity can reattach to the service-owned voice node after reopening; CI and physical screen-off tests pending |
-| 11 | Premium responsive UI, accessibility and localization | Original SVG brand asset + native vector launcher/header icon added; broader UI/accessibility/localization work planned |
+| 11 | Premium responsive UI, accessibility and localization | Original SVG brand source plus native VectorDrawable icons added for Wi-Fi Direct, search, host/radio, join, private call, call end and PTT microphone; broader UI/accessibility/localization work planned |
 | 12 | Multi-device tests, performance tuning, release build and APK | Planned |
 
 ## Current technical limits
