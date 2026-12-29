@@ -355,6 +355,7 @@ class LocalVoiceNode(
                         } else {
                             val callerPeer = peers.firstOrNull { it.joined && it.name == privateCaller }
                             callerPeer?.let { sendControl(it, PRIVATE_REJECT) }
+                            if (privateCaller == "Host") onPrivateCallEvent("rejected", peer.name)
                             privateCaller = ""; privateTarget = ""; privateCallActive = false
                         }
                     }
@@ -367,6 +368,7 @@ class LocalVoiceNode(
                         if (isHost) {
                             val otherName = if (peer.name == privateCaller) privateTarget else privateCaller
                             peers.firstOrNull { it.joined && it.name == otherName }?.let { sendControl(it, PRIVATE_END) }
+                            if (otherName == "Host") onPrivateCallEvent("ended", peer.name)
                             privateCaller = ""; privateTarget = ""; privateCallActive = false
                         } else {
                             privateCallActive = false; pendingCaller = ""
@@ -383,7 +385,11 @@ class LocalVoiceNode(
                         if (isHost) {
                             if (!privateCallActive) continue
                             val otherName = if (peer.name == privateCaller) privateTarget else privateCaller
-                            peers.firstOrNull { it.joined && it.name == otherName }?.let { sendPrivateAudio(it, bytes) }
+                            if (otherName == "Host") {
+                                playback?.offer(bytesToSamples(bytes))
+                            } else {
+                                peers.firstOrNull { it.joined && it.name == otherName }?.let { sendPrivateAudio(it, bytes) }
+                            }
                         } else {
                             playback?.offer(bytesToSamples(bytes))
                         }
