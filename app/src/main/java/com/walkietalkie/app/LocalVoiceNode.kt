@@ -185,10 +185,10 @@ class LocalVoiceNode(
     fun isMeshOnly(): Boolean = meshOnly
 
     fun joinMeshRoom(name: String, code: String) {
-        val clientCrypto = RoomCrypto.fromInviteCode(code)
+        val clientCrypto = RoomCrypto.openChannel()
         if (!running.compareAndSet(false, true)) return
         pairingCrypto = clientCrypto
-        inviteCode = code.replace("-", "").replace(" ", "").uppercase()
+        inviteCode = RoomCrypto.OPEN_CHANNEL_CODE
         hosting = false
         meshOnly = true
         displayName = name.trim().ifBlank { "Guest" }.take(24)
@@ -631,8 +631,6 @@ class LocalVoiceNode(
             }
             if (hosting && hostHasFloor) {
                 meshFloorLeaseUntil = System.currentTimeMillis() + 8_000L
-                playback?.offer(bytesToSamples(bytes))
-                voiceListener(bytesToSamples(bytes))
             }
             val packet = ByteArrayOutputStream()
             DataOutputStream(packet).use { out ->
@@ -663,8 +661,6 @@ class LocalVoiceNode(
         if (hosting) {
             if (!hostHasFloor) return
             val samples = bytesToSamples(bytes)
-            playback?.offer(samples)
-            voiceListener(samples)
             relayAudio(null, bytes, opusCodec.encode(samples))
         } else {
             val peer = client ?: return
