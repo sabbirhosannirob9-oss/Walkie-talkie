@@ -14,7 +14,8 @@ Native Kotlin Android app for internet-free voice communication over a reachable
 - Private one-to-one full-duplex voice calls between selected room members, routed by the host; calls require acceptance and can be ended by either side.
 - Platform echo cancellation and noise suppression are enabled for private calls when supported by the Android device.
 - Host relays accepted voice frames to connected room members.
-- Bounded PCM playback queue separates socket receive work from audio output writes.
+- Negotiated 16 kHz mono Opus VOIP audio at a 24 kbps target for group and private calls, with PCM fallback when a peer cannot initialize Opus.
+- AudioRecord input is accumulated into exact 40 ms frames before encoding; bounded PCM playback queue separates socket receive work from audio output writes.
 - An Android microphone foreground service owns an active voice node so a connected room can continue while the app UI is backgrounded or the screen is off; Android displays an ongoing low-importance notification.
 - Reopening the app reattaches the UI callbacks to the service-owned voice node rather than creating a second connection.
 - Initial Wi-Fi Direct support: create a P2P group, discover nearby P2P devices, select a peer, and connect the existing TCP voice room through the group-owner address.
@@ -30,11 +31,11 @@ Native Kotlin Android app for internet-free voice communication over a reachable
 ## Important limitations
 - This is a host-and-spoke local network, not a mesh network. Wi-Fi Direct group creation/discovery is being added, but multi-hop forwarding is not implemented.
 - UDP discovery depends on hotspot/router broadcast behavior and may not work when client isolation is enabled.
-- The current voice transport is raw 16 kHz mono PCM over TCP. A small bounded playback queue now limits latency buildup, but Opus compression, adaptive jitter handling and real-device audio tuning are still needed.
+- Voice transport uses negotiated Opus packets when both ends support the codec, otherwise it falls back to raw 16 kHz mono PCM over TCP. A bounded playback queue limits latency buildup, but adaptive jitter handling, packet-loss recovery and real-device audio tuning are still needed.
 - Floor control is a basic first-come grant. There is no queue or priority system.
 - Private calls are limited to members of the same local room and are not encrypted yet. Duplicate display names are automatically disambiguated in the room roster. Android echo/noise effects are device-dependent.
 - The 50-member cap only limits admission in code. Reliable voice for 50 phones has not been tested.
-- All participants must use compatible versions of this app because the room protocol is versioned by app release, not negotiated dynamically.
+- All participants must use the same compatible app protocol version. A mismatched client is rejected with an update message during the room handshake.
 - Background operation is subject to Android and device-vendor process/battery policies. Force-stop, microphone permission revocation, or system restrictions can still stop the session. Nearby-room UDP discovery currently belongs to the UI lifecycle; use the host IP if discovery is unavailable in background.
 
 ## Roadmap
