@@ -410,6 +410,7 @@ class LocalVoiceNode(
                 if (currentSpeaker.isNotEmpty() && currentSpeaker != "Host") return false
                 currentSpeaker = "Host"
                 hostHasFloor = true
+                meshFloorLeaseUntil = System.currentTimeMillis() + 8_000L
             }
             broadcastSpeaker()
             return true
@@ -434,6 +435,7 @@ class LocalVoiceNode(
                 if (currentSpeaker == "Host") {
                     currentSpeaker = ""
                     hostHasFloor = false
+                    meshFloorLeaseUntil = 0L
                 }
             }
             broadcastSpeaker()
@@ -488,7 +490,7 @@ class LocalVoiceNode(
                     broadcastMeshRoster()
                 }
                 MESH_FLOOR_REQUEST -> {
-                    if (!hosting) return
+                    if (!hosting || !meshAudioEnabled.get()) return
                     input.readUTF()
                     val member = meshMembers[originId] ?: return
                     if (currentSpeaker.isNotEmpty() && meshFloorLeaseUntil <= System.currentTimeMillis()) currentSpeaker = ""
@@ -581,6 +583,7 @@ class LocalVoiceNode(
                 return
             }
             if (hosting && hostHasFloor) {
+                meshFloorLeaseUntil = System.currentTimeMillis() + 8_000L
                 playback?.offer(bytesToSamples(bytes))
                 voiceListener(bytesToSamples(bytes))
             }
