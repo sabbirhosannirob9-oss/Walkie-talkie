@@ -83,6 +83,9 @@ class MainActivity : Activity() {
                 if (message.startsWith("Hosting ")) discovery.startAdvertising(roomName)
                 runOnUiThread {
                     status.text = message
+                    if (::meshStatusText.isInitialized) {
+                        meshStatusText.text = "$message · ${node.meshPeerCount()} linked mesh peers"
+                    }
                     val code = node.currentInviteCode()
                     inviteCodeText.visibility = if (node.isHostingRoom() && code.isNotBlank()) android.view.View.VISIBLE else android.view.View.GONE
                     inviteCodeText.text = if (code.isNotBlank()) "CHANNEL INVITE  ·  $code\nLong-press to copy" else ""
