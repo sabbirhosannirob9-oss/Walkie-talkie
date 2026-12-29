@@ -19,8 +19,8 @@ internal data class MeshPacket(
 ) {
     init {
         require(packetId.size == PACKET_ID_BYTES)
-        require(originId.isNotBlank() && originId.length <= MAX_NODE_ID_LENGTH)
-        require(destinationId.isNotBlank() && destinationId.length <= MAX_NODE_ID_LENGTH)
+        require(originId.matches(NODE_ID_PATTERN))
+        require(destinationId.matches(NODE_ID_PATTERN))
         require(hopLimit in 0..MAX_HOPS)
         require(payload.size <= MAX_PAYLOAD_BYTES)
     }
@@ -48,6 +48,7 @@ internal data class MeshPacket(
         const val MAX_PAYLOAD_BYTES = 4096
         const val MAX_NODE_ID_LENGTH = 64
         private const val VERSION = 1
+        private val NODE_ID_PATTERN = Regex("^[A-Za-z0-9._:-]{1,$MAX_NODE_ID_LENGTH}$")
         private const val MAX_ENCODED_BYTES = PACKET_ID_BYTES + 2 * (MAX_NODE_ID_LENGTH + 2) + 6 + MAX_PAYLOAD_BYTES
 
         fun decode(bytes: ByteArray): MeshPacket {
