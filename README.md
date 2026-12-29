@@ -1,30 +1,36 @@
 # Walkie Talkie
 
-A native Android push-to-talk project focused on internet-free local communication.
+Native Kotlin Android app for internet-free voice communication over a reachable local Wi-Fi/hotspot network.
 
-## Current foundation
-- Native Kotlin Android app (minimum Android 6.0 / API 23).
-- Host a TCP voice room on a phone connected to Wi-Fi or running a hotspot.
-- Join the host using its local IP address.
-- Hold-to-talk audio using 16 kHz mono PCM.
-- Host relays incoming audio to other connected room members.
-- Configured room limit: 50 devices including host (a target limit, not a proven 50-device performance guarantee).
+## Current features in the code
+- Host a local TCP voice channel.
+- Discover channels using LAN UDP broadcast, where the access point permits it.
+- Join by tapping a discovered channel or entering the host IP manually.
+- Host-authoritative member roster and room name handshake.
+- Hold-to-talk floor control: the host grants the speaking turn to one participant at a time.
+- Host relays accepted voice frames to connected room members.
+- Configured room admission cap: 50 devices including host. This is not a measured performance guarantee.
 
-## Try it
-1. Install the app on two or more Android phones.
-2. Connect all phones to the same Wi-Fi network, or connect clients to the host phone's hotspot.
-3. On the host, tap **Start a Channel** and note the host IP shown in the app.
-4. On each client, enter that IP address and tap **Join Channel**.
-5. Hold **Hold to Transmit** to speak.
+## Quick test
+1. Install the same app build on at least two Android phones.
+2. Connect them to the same Wi-Fi or connect the client phone to the host phone's hotspot.
+3. On the host, tap **Start a Channel**.
+4. On the client, tap **Find Nearby Channels** and select the host room. If discovery is blocked by the network, enter the host IP and use **Join by IP**.
+5. Hold **Hold to Transmit**. The host controls the speaking turn; another participant must wait until the current speaker releases it.
 
-The app currently uses a manual host IP. Automatic discovery, private calls, speaker queue/floor control, Wi-Fi Direct and mesh routing are not implemented yet.
+## Important limitations
+- This is a host-and-spoke local network, not a mesh network.
+- UDP discovery depends on hotspot/router broadcast behavior and may not work when client isolation is enabled.
+- The current voice transport is raw 16 kHz mono PCM over TCP. It needs Opus compression, jitter buffering and real-device audio tuning.
+- Floor control is a basic first-come grant. There is no queue, priority, private calling, encryption or pairing yet.
+- The 50-member cap only limits admission in code. Reliable voice for 50 phones has not been tested.
+- All participants must use compatible versions of this app because the room protocol is versioned by app release, not negotiated dynamically.
 
-## Development plan
-See [DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md) for the 12-phase implementation checklist and verification policy.
-
-## Network limits
-Local Wi-Fi/hotspot communication does not require mobile data or internet access. All participants must be on a reachable local network. The current design is a host-and-spoke relay. Extending communication through multiple phones requires a separate mesh-routing protocol and compatible radio/network behavior; it is not unlimited range and cannot be assumed to work through every Android hotspot.
+## Roadmap
+See [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md).
 
 ## Build
-Open the project in Android Studio with JDK 17 and Android SDK 35, or build with Gradle:
-`gradle :app:assembleDebug`.
+Use JDK 17 and Android SDK 35:
+`gradle :app:assembleDebug`
+
+GitHub Actions builds the debug APK and uploads it as the `walkie-talkie-debug` artifact when the workflow runs.
