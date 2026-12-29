@@ -1,11 +1,11 @@
 package com.walkietalkie.app
 
-import org.concentus.OpusApplication
-import org.concentus.OpusDecoder
-import org.concentus.OpusEncoder
+import io.github.jaredmdobson.concentus.OpusApplication
+import io.github.jaredmdobson.concentus.OpusDecoder
+import io.github.jaredmdobson.concentus.OpusEncoder
 
 /** Stateful mono Opus VOIP codec: 16 kHz, 40 ms frames. */
-internal class OpusAudioCodec {
+internal class OpusAudioCodec(encodeEnabled: Boolean = true, decodeEnabled: Boolean = true) {
     companion object {
         const val SAMPLE_RATE = 16000
         const val FRAME_SAMPLES = 640
@@ -15,16 +15,20 @@ internal class OpusAudioCodec {
 
     private val encoder: OpusEncoder?
     private val decoder: OpusDecoder?
+    val canEncode: Boolean get() = encoder != null
+    val canDecode: Boolean get() = decoder != null
 
     init {
         var enc: OpusEncoder? = null
         var dec: OpusDecoder? = null
         try {
-            enc = OpusEncoder(SAMPLE_RATE, 1, OpusApplication.OPUS_APPLICATION_VOIP).apply {
-                setBitrate(TARGET_BITRATE)
-                setComplexity(4)
+            if (encodeEnabled) {
+                enc = OpusEncoder(SAMPLE_RATE, 1, OpusApplication.OPUS_APPLICATION_VOIP).apply {
+                    setBitrate(TARGET_BITRATE)
+                    setComplexity(4)
+                }
             }
-            dec = OpusDecoder(SAMPLE_RATE, 1)
+            if (decodeEnabled) dec = OpusDecoder(SAMPLE_RATE, 1)
         } catch (_: Exception) {
             enc = null
             dec = null
@@ -33,7 +37,7 @@ internal class OpusAudioCodec {
         decoder = dec
     }
 
-    val isAvailable: Boolean get() = encoder != null && decoder != null
+    val isAvailable: Boolean get() = canEncode && canDecode
 
     @Synchronized
     fun encode(pcm: ShortArray): ByteArray? {
