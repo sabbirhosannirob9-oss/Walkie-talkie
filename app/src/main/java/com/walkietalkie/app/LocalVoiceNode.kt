@@ -241,6 +241,10 @@ class LocalVoiceNode(
             } catch (e: Exception) {
                 ready.set(false)
                 running.set(false)
+                client?.let { failedPeer ->
+                    try { failedPeer.socket.close() } catch (_: Exception) {}
+                    if (client === failedPeer) client = null
+                }
                 statusListener("Connection failed: ${e.localizedMessage}")
             }
         }
