@@ -246,7 +246,7 @@ class MainActivity : Activity() {
             setPadding(16, 22, 16, 12)
             setOnClickListener {
                 node.stop()
-                WalkieTalkieService.stop(this)
+                WalkieTalkieService.stop(this@MainActivity)
                 discovery.stopAdvertising()
                 status.text = "Disconnected"
                 talkButton.isEnabled = false
