@@ -6,10 +6,7 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.util.LinkedHashMap
 
-/**
- * Bounded mesh-routing primitives. This is not wired to the current LAN host/spoke
- * transport yet; each future radio/Wi-Fi Direct link must supply a neighbor link.
- */
+/** Bounded packet envelope and duplicate-suppression/route primitives used by the mesh overlay. */
 internal data class MeshPacket(
     val packetId: ByteArray,
     val originId: String,
