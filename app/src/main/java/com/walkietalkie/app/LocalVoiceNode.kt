@@ -113,7 +113,7 @@ class LocalVoiceNode(
             privateCaller = "Host"
             privateTarget = target.name
             sendControlWithName(target, PRIVATE_INCOMING, "Host")
-            onPrivateCallEvent("outgoing", target.name)
+            privateCallListener("outgoing", target.name)
         } else {
             val peer = client ?: return
             synchronized(peer.output) {
@@ -121,7 +121,7 @@ class LocalVoiceNode(
                 peer.output.writeUTF(memberName)
                 peer.output.flush()
             }
-            onPrivateCallEvent("outgoing", memberName)
+            privateCallListener("outgoing", memberName)
         }
     }
 
@@ -129,7 +129,7 @@ class LocalVoiceNode(
         if (hosting) return
         val peer = client ?: return
         sendControl(peer, if (accept) PRIVATE_ACCEPT else PRIVATE_REJECT)
-        if (!accept) onPrivateCallEvent("ended", "")
+        if (!accept) privateCallListener("ended", "")
     }
 
     fun endPrivateCall() {
@@ -149,7 +149,7 @@ class LocalVoiceNode(
             privateCaller = ""
             privateTarget = ""
         }
-        onPrivateCallEvent("ended", "")
+        privateCallListener("ended", "")
     }
 
     fun startHost(channel: String) {
@@ -182,7 +182,7 @@ class LocalVoiceNode(
                     executor.execute { readPeer(peer, true) }
                 }
             } catch (e: Exception) {
-                if (running.get()) onStatus("Host error: ${e.localizedMessage}")
+                if (running.get()) statusListener("Host error: ${e.localizedMessage}")
             } finally {
                 ready.set(false)
             }
@@ -210,7 +210,7 @@ class LocalVoiceNode(
             } catch (e: Exception) {
                 ready.set(false)
                 running.set(false)
-                onStatus("Connection failed: ${e.localizedMessage}")
+                statusListener("Connection failed: ${e.localizedMessage}")
             }
         }
     }
@@ -222,7 +222,7 @@ class LocalVoiceNode(
             try {
                 if (!requestFloor()) {
                     talking.set(false)
-                    onStatus("Channel busy · wait for the speaker to finish")
+                    statusListener("Channel busy · wait for the speaker to finish")
                     return@execute
                 }
                 val min = AudioRecord.getMinBufferSize(
@@ -254,7 +254,7 @@ class LocalVoiceNode(
                     }
                 }
             } catch (e: Exception) {
-                if (running.get()) onStatus("Microphone error: ${e.localizedMessage}")
+                if (running.get()) statusListener("Microphone error: ${e.localizedMessage}")
             } finally {
                 talking.set(false)
                 releaseFloor()
@@ -311,7 +311,7 @@ class LocalVoiceNode(
                     }
                 }
             } catch (e: Exception) {
-                if (running.get() && privateCallActive) onStatus("Private call audio: ${e.localizedMessage}")
+                if (running.get() && privateCallActive) statusListener("Private call audio: ${e.localizedMessage}")
             } finally {
                 privateAudioRunning.set(false)
                 try { input?.stop() } catch (_: Exception) {}
@@ -430,13 +430,13 @@ class LocalVoiceNode(
                             privateCaller = peer.name
                             privateTarget = target.name
                             sendControlWithName(target, PRIVATE_INCOMING, peer.name)
-                            onPrivateCallEvent("outgoing", target.name)
+                            privateCallListener("outgoing", target.name)
                         }
                     }
                     PRIVATE_INCOMING -> {
                         if (isHost) continue
                         pendingCaller = peer.input.readUTF().take(24)
-                        onPrivateCallEvent("incoming", pendingCaller)
+                        privateCallListener("incoming", pendingCaller)
                     }
                     PRIVATE_ACCEPT -> {
                         if (!isHost || peer.name != privateTarget || privateCaller.isBlank()) continue
@@ -445,15 +445,15 @@ class LocalVoiceNode(
                         val callerPeer = peers.firstOrNull { it.joined && it.name == privateCaller }
                         callerPeer?.let { sendControl(it, PRIVATE_STARTED) }
                         sendControl(peer, PRIVATE_STARTED)
-                        onPrivateCallEvent("active", if (privateCaller == "Host") peer.name else privateTarget)
+                        privateCallListener("active", if (privateCaller == "Host") peer.name else privateTarget)
                     }
                     PRIVATE_REJECT -> {
                         if (!isHost) {
-                            onPrivateCallEvent("rejected", "")
+                            privateCallListener("rejected", "")
                         } else {
                             val callerPeer = peers.firstOrNull { it.joined && it.name == privateCaller }
                             callerPeer?.let { sendControl(it, PRIVATE_REJECT) }
-                            if (privateCaller == "Host") onPrivateCallEvent("rejected", peer.name)
+                            if (privateCaller == "Host") privateCallListener("rejected", peer.name)
                             privateCaller = ""; privateTarget = ""; privateCallActive = false
                         }
                     }
@@ -461,18 +461,18 @@ class LocalVoiceNode(
                         if (isHost) continue
                         privateCallActive = true
                         startPrivateAudio()
-                        onPrivateCallEvent("active", pendingCaller)
+                        privateCallListener("active", pendingCaller)
                     }
                     PRIVATE_END -> {
                         if (isHost) {
                             val otherName = if (peer.name == privateCaller) privateTarget else privateCaller
                             peers.firstOrNull { it.joined && it.name == otherName }?.let { sendControl(it, PRIVATE_END) }
-                            if (otherName == "Host") { stopPrivateAudio(); onPrivateCallEvent("ended", peer.name) }
+                            if (otherName == "Host") { stopPrivateAudio(); privateCallListener("ended", peer.name) }
                             privateCaller = ""; privateTarget = ""; privateCallActive = false
                         } else {
                             privateCallActive = false; pendingCaller = ""
                             stopPrivateAudio()
-                            onPrivateCallEvent("ended", "")
+                            privateCallListener("ended", "")
                         }
                     }
                     PRIVATE_AUDIO -> {
@@ -514,7 +514,7 @@ class LocalVoiceNode(
                             sendSpeaker(peer)
                         }
                         publishRoom()
-                        onStatus("${peer.name} joined · ${peers.size + 1}/$MAX_ROOM_MEMBERS")
+                        statusListener("${peer.name} joined · ${peers.size + 1}/$MAX_ROOM_MEMBERS")
                     }
                     AUDIO -> {
                         val size = peer.input.readInt()
@@ -531,7 +531,7 @@ class LocalVoiceNode(
                                     (bytes[i * 2].toInt() and 0xff))).toShort()
                             }
                             playback?.offer(samples)
-                            onVoice(samples)
+                            voiceListener(samples)
                         }
                     }
                     FLOOR_REQUEST -> {
@@ -552,7 +552,7 @@ class LocalVoiceNode(
                     FLOOR_GRANTED -> {
                         if (isHost) continue
                         clientHasFloor = true
-                        onStatus("You have the floor · speak now")
+                        statusListener("You have the floor · speak now")
                     }
                     FLOOR_RELEASE -> {
                         if (!isHost || !peer.joined) continue
@@ -574,13 +574,13 @@ class LocalVoiceNode(
                     SPEAKER -> {
                         if (isHost) continue
                         val speaker = peer.input.readUTF()
-                        onRoomUpdate(emptyList(), speaker)
+                        roomListener(emptyList(), speaker)
                     }
                     ROOM_INFO -> {
                         if (isHost) continue
                         roomName = peer.input.readUTF()
                         ready.set(true)
-                        onStatus("Joined $roomName")
+                        statusListener("Joined $roomName")
                     }
                     REJECT -> {
                         val reason = peer.input.readUTF()
@@ -591,7 +591,7 @@ class LocalVoiceNode(
             }
         } catch (e: Exception) {
             if (running.get() && e.message != null && e.message != "Socket closed") {
-                onStatus(e.localizedMessage ?: "Connection ended")
+                statusListener(e.localizedMessage ?: "Connection ended")
             }
             removePeer(peer)
         }
@@ -679,7 +679,7 @@ class LocalVoiceNode(
 
     private fun publishRoom() {
         val names = listOf("Host") + peers.filter { it.joined }.map { it.name }
-        onRoomUpdate(names, currentSpeaker)
+        roomListener(names, currentSpeaker)
         peers.filter { it.joined }.forEach { sendRoster(it) }
     }
 
@@ -699,13 +699,13 @@ class LocalVoiceNode(
                 privateTarget = ""
                 pendingCaller = ""
                 stopPrivateAudio()
-                onPrivateCallEvent("ended", peer.name)
+                privateCallListener("ended", peer.name)
             }
         }
         try { peer.socket.close() } catch (_: Exception) {}
         if (removed && running.get()) {
             publishRoom()
-            onStatus("${peer.name} left · ${peers.size + 1}/$MAX_ROOM_MEMBERS")
+            statusListener("${peer.name} left · ${peers.size + 1}/$MAX_ROOM_MEMBERS")
         } else if (running.get() && !hosting && client == null) {
             ready.set(false)
             running.set(false)
@@ -715,9 +715,9 @@ class LocalVoiceNode(
             privateTarget = ""
             pendingCaller = ""
             stopPrivateAudio()
-            onPrivateCallEvent("ended", "")
-            onRoomUpdate(emptyList(), "")
-            onStatus("Disconnected from host")
+            privateCallListener("ended", "")
+            roomListener(emptyList(), "")
+            statusListener("Disconnected from host")
         }
     }
 
@@ -746,7 +746,7 @@ class LocalVoiceNode(
         pendingCaller = ""
         clientHasFloor = false
         peers.clear()
-        onRoomUpdate(emptyList(), "")
+        roomListener(emptyList(), "")
     }
 
     private class Peer(val socket: Socket) {
