@@ -77,6 +77,9 @@ class LocalVoiceNode(
     private val ready = AtomicBoolean(false)
     private val talking = AtomicBoolean(false)
     private val privateAudioRunning = AtomicBoolean(false)
+    private val reconnecting = AtomicBoolean(false)
+    @Volatile private var lastHostIp: String = ""
+    @Volatile private var lastHostPort: Int = PORT
     @Volatile private var playback: PcmJitterPlayer? = null
     private val floorLock = Any()
     @Volatile private var server: ServerSocket? = null
@@ -193,6 +196,8 @@ class LocalVoiceNode(
         if (!running.compareAndSet(false, true)) return
         playback = PcmJitterPlayer()
         hosting = false
+        lastHostIp = hostIp
+        lastHostPort = port
         displayName = name.trim().ifBlank { "Guest" }.take(24)
         executor.execute {
             try {
@@ -708,7 +713,6 @@ class LocalVoiceNode(
             statusListener("${peer.name} left · ${peers.size + 1}/$MAX_ROOM_MEMBERS")
         } else if (running.get() && !hosting && client == null) {
             ready.set(false)
-            running.set(false)
             clientHasFloor = false
             privateCallActive = false
             privateCaller = ""
@@ -717,13 +721,61 @@ class LocalVoiceNode(
             stopPrivateAudio()
             privateCallListener("ended", "")
             roomListener(emptyList(), "")
-            statusListener("Disconnected from host")
+            if (lastHostIp.isNotBlank() && reconnecting.compareAndSet(false, true)) {
+                statusListener("Connection lost · trying to reconnect")
+                executor.execute { reconnectClient() }
+            } else if (lastHostIp.isBlank()) {
+                running.set(false)
+                statusListener("Disconnected from host")
+            }
+        }
+    }
+
+    /** Bounded reconnect while the original host remains reachable on the same local network. */
+    private fun reconnectClient() {
+        val delays = longArrayOf(700, 1400, 2800, 5000, 8000, 12000, 15000, 15000)
+        try {
+            for ((index, delay) in delays.withIndex()) {
+                if (!running.get()) return
+                Thread.sleep(delay)
+                if (!running.get()) return
+                statusListener("Reconnecting · attempt ${index + 1}/${delays.size}")
+                var connected = false
+                try {
+                    val socket = Socket()
+                    socket.tcpNoDelay = true
+                    socket.connect(java.net.InetSocketAddress(lastHostIp, lastHostPort), 5000)
+                    val peer = Peer(socket)
+                    client = peer
+                    synchronized(peer.output) {
+                        peer.output.writeInt(JOIN)
+                        peer.output.writeUTF(displayName)
+                        peer.output.flush()
+                    }
+                    connected = true
+                    readPeer(peer, false)
+                } catch (_: Exception) {
+                    if (running.get()) statusListener("Reconnect attempt ${index + 1} failed")
+                }
+                if (!running.get()) return
+                if (connected && ready.get()) return
+            }
+            if (running.get() && client == null) {
+                running.set(false)
+                ready.set(false)
+                statusListener("Could not reconnect · check the host and Wi-Fi, then join again")
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } finally {
+            reconnecting.set(false)
         }
     }
 
 
     fun stop() {
         running.set(false)
+        reconnecting.set(false)
         ready.set(false)
         talking.set(false)
         stopPrivateAudio()
