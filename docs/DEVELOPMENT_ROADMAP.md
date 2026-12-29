@@ -17,14 +17,14 @@
 | 5 | Private one-to-one voice calls | Host-routed full-duplex signaling/audio added; CI and multi-device tests pending |
 | 6 | Opus voice compression, bounded playback queue, echo/noise processing and audio tuning | 16 kHz mono Opus VOIP codec, per-peer negotiation and PCM fallback wired for room/private audio; exact 40 ms capture framing and protocol version check added; codec unit/CI/device quality tests pending |
 | 7 | Wi-Fi Direct discovery and peer connections | Initial controller/UI added: create group, discover peers, connect selected peer and route TCP voice through group owner; Android 6–12 discovery now checks that Location services are enabled; CI and multi-device verification pending |
-| 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Planned |
+| 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Bounded packet envelope, hop-limit, duplicate cache and expiring route-table primitives added with unit tests; peer-link forwarding integration remains planned |
 | 9 | Pairing, identity, encrypted sessions and replay protection | 128-bit invite-code challenge-response, domain-separated proof/session keys, per-connection AES-GCM audio/control encryption, authenticated packet types and monotonic anti-replay counters added; device identity verification and end-to-end encryption remain planned |
 | 10 | Android foreground service and screen-off/background operation | Microphone foreground service added; Activity can reattach to the service-owned voice node after reopening; CI and physical screen-off tests pending |
 | 11 | Premium responsive UI, accessibility and localization | Original SVG brand source plus native VectorDrawable icons added for Wi-Fi Direct, search, host/radio, join, private call, call end and PTT microphone; broader UI/accessibility/localization work planned |
 | 12 | Multi-device tests, performance tuning, release build and APK | Planned |
 
 ## Current technical limits
-- The current transport is host-and-spoke TCP with negotiated 16 kHz mono Opus or PCM fallback. No multi-hop mesh exists.
+- The current transport is host-and-spoke TCP with negotiated 16 kHz mono Opus or PCM fallback. Mesh packet/route primitives are isolated and are not yet wired to live peer links; no multi-hop audio mesh exists.
 - UDP broadcast discovery may be blocked by hotspot/AP client isolation.
 - The host controls the speaker floor; clients request permission before sending voice. This is a simple first-come grant, not a priority queue.
 - The 50-device cap is only a configured admission limit, not a tested performance guarantee.
