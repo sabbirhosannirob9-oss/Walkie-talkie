@@ -1094,6 +1094,11 @@ class LocalVoiceNode(
                 if (peer.floorGranted && currentSpeaker == peer.name) currentSpeaker = ""
                 peer.floorGranted = false
             }
+            if (hosting && peer.meshNodeId.isNotBlank() &&
+                peers.none { it.joined && it.meshNodeId == peer.meshNodeId }) {
+                meshMembers.remove(peer.meshNodeId)
+                meshMemberLastSeen.remove(peer.meshNodeId)
+            }
             if (hosting && (peer.name == privateCaller || peer.name == privateTarget)) {
                 val otherName = if (peer.name == privateCaller) privateTarget else privateCaller
                 peers.firstOrNull { it.joined && it.name == otherName }?.let { sendControl(it, PRIVATE_END) }
