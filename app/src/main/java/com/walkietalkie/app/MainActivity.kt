@@ -11,6 +11,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -81,13 +82,23 @@ class MainActivity : Activity() {
             setPadding(24, 28, 24, 24)
             setBackgroundColor(bg)
         }
-        root.addView(TextView(this).apply {
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        brand.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_walkie_launcher)
+            contentDescription = "Walkie Talkie"
+        }, LinearLayout.LayoutParams(48, 48))
+        brand.addView(TextView(this).apply {
             text = "WALKIE"
             textSize = 13f
             letterSpacing = 0.24f
             setTextColor(accent)
             typeface = Typeface.DEFAULT_BOLD
+            setPadding(12, 0, 0, 0)
         })
+        root.addView(brand)
         root.addView(TextView(this).apply {
             text = "Talk nearby. Stay connected."
             textSize = 27f
