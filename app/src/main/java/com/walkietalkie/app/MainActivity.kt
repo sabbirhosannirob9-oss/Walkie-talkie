@@ -43,6 +43,7 @@ class MainActivity : Activity() {
             onStatus = { message -> runOnUiThread { if (!node.isReady()) status.text = message } }
         )
         node = WalkieTalkieService.currentNode() ?: LocalVoiceNode()
+        hostingRoom = node.isHostingRoom()
         render()
         bindNodeCallbacks()
         requestAudioPermission()
