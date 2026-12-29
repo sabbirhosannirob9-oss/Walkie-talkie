@@ -93,7 +93,10 @@ class LocalVoiceNode(
     @Volatile private var playback: PcmJitterPlayer? = null
     private val opusCodec = OpusAudioCodec()
     private val meshAudioEnabled = AtomicBoolean(false)
-    private val meshTransport = MeshOverlayTransport(::onMeshMessage) { message -> statusListener(message) }
+    private val meshTransport = MeshOverlayTransport(
+        onMessage = ::onMeshMessage,
+        onStatus = { message -> statusListener(message) }
+    )
     @Volatile private var roomCrypto: RoomCrypto? = null
     @Volatile private var pairingCrypto: RoomCrypto? = null
     @Volatile private var inviteCode: String = ""
