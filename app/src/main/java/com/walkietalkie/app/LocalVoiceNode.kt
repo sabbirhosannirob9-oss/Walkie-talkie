@@ -514,7 +514,7 @@ class LocalVoiceNode(
                         if (!validSize) throw IllegalStateException("Invalid encrypted private audio frame")
                         val encryptedPayload = ByteArray(size)
                         peer.input.readFully(encryptedPayload)
-                        val payload = (if (isHost) peer.crypto else roomCrypto)?.decrypt(encryptedPayload)
+                        val payload = (if (isHost) peer.crypto else roomCrypto)?.decrypt(encryptedPayload, type)
                             ?: throw IllegalStateException("Room encryption is not initialized")
                         val samples = if (isOpus) {
                             if (isHost) peer.opusDecoder?.decode(payload) else opusCodec.decode(payload)
@@ -697,14 +697,15 @@ class LocalVoiceNode(
     private fun writeAudioPacket(peer: Peer, pcm: ByteArray, encoded: ByteArray?, private: Boolean) {
         val useOpus = peer.useOpus && encoded != null
         val plainPayload = if (useOpus) encoded!! else pcm
-        val payload = (peer.crypto ?: throw IllegalStateException("Peer encryption is not initialized")).encrypt(plainPayload)
+        val packetType = when {
+            private && useOpus -> PRIVATE_AUDIO_OPUS
+            private -> PRIVATE_AUDIO
+            useOpus -> AUDIO_OPUS
+            else -> AUDIO
+        }
+        val payload = (peer.crypto ?: throw IllegalStateException("Peer encryption is not initialized")).encrypt(plainPayload, packetType)
         synchronized(peer.output) {
-            peer.output.writeInt(when {
-                private && useOpus -> PRIVATE_AUDIO_OPUS
-                private -> PRIVATE_AUDIO
-                useOpus -> AUDIO_OPUS
-                else -> AUDIO
-            })
+            peer.output.writeInt(packetType)
             peer.output.writeInt(payload.size)
             peer.output.write(payload)
             peer.output.flush()
