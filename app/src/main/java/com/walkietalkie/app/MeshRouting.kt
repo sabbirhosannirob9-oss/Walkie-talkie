@@ -92,6 +92,13 @@ internal class MeshRouter(
     }
 
     @Synchronized
+    fun clear() {
+        neighbors.clear()
+        routes.clear()
+        seen.clear()
+    }
+
+    @Synchronized
     fun removeNeighbor(nodeId: String) {
         neighbors.remove(nodeId)
         routes.entries.removeAll { it.value.nextHop == nodeId }
