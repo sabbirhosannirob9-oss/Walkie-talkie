@@ -184,11 +184,11 @@ class LocalVoiceNode(
     fun isMeshAudioEnabled(): Boolean = meshAudioEnabled.get()
     fun isMeshOnly(): Boolean = meshOnly
 
-    fun joinMeshRoom(name: String, code: String) {
-        val clientCrypto = RoomCrypto.fromInviteCode(code)
+    fun joinMeshRoom(name: String, code: String = "") {
+        val clientCrypto = RoomCrypto.openChannel()
         if (!running.compareAndSet(false, true)) return
         pairingCrypto = clientCrypto
-        inviteCode = code.replace("-", "").replace(" ", "").uppercase()
+        inviteCode = RoomCrypto.OPEN_CHANNEL_CODE
         hosting = false
         meshOnly = true
         displayName = name.trim().ifBlank { "Guest" }.take(24)
