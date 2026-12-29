@@ -23,6 +23,11 @@
 | 11 | Premium responsive UI, accessibility and localization | Original SVG brand source plus native VectorDrawable icons added for Wi-Fi Direct, search, host/radio, join, private call, call end and PTT microphone; broader UI/accessibility/localization work planned |
 | 12 | Multi-device tests, performance tuning, release build and APK | Planned |
 
+## Latest UI and identity settings
+- Channel visibility switch: Public starts LAN room advertising; Private stops advertising. This is discovery privacy only; invite-code authentication remains required and there is no host approval queue yet.
+- Local member nicknames are stored in SharedPreferences on the assigning phone and do not propagate to other devices.
+- A separate display-name visibility switch controls the name sent when joining another room: Public sends the chosen name; Private sends `Private member`. This is a presentation choice, not anonymity or identity verification.
+
 ## Current technical limits
 - The base room-control transport remains host-and-spoke TCP with negotiated 16 kHz mono Opus or PCM fallback. The new mesh overlay carries PCM voice frames across directly connected/relaying peers with per-link AES-GCM; the host arbitrates PTT through mesh-relayed control packets; mesh-only join is implemented, but same-LAN reachability, relay stability and device-scale validation remain outstanding. Wi-Fi Direct multi-hop group formation is not supported by this overlay.
 - UDP broadcast discovery for rooms (47891) and mesh peers (47893) may be blocked by hotspot/AP client isolation. Mesh discovery only lists peers; the user must tap a peer to connect. It does not automatically connect to every discovered device.
