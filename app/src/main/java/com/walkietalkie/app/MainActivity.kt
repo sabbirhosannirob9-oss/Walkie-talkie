@@ -17,6 +17,9 @@ import android.widget.TextView
 import android.widget.Toast
 import android.widget.Switch
 import android.net.wifi.p2p.WifiP2pDevice
+import android.media.MediaRecorder
+import android.media.MediaPlayer
+import java.io.File
 import java.net.NetworkInterface
 
 class MainActivity : Activity() {
@@ -42,6 +45,12 @@ class MainActivity : Activity() {
     private lateinit var meshPeerInput: EditText
     private lateinit var meshStatusText: TextView
     private lateinit var meshDiscoveredContainer: LinearLayout
+    private lateinit var chatTransport: ChatTransport
+    private lateinit var chatMessages: LinearLayout
+    private lateinit var chatStatus: TextView
+    private lateinit var chatInput: EditText
+    private var voiceRecorder: MediaRecorder? = null
+    private var voiceFile: File? = null
     private val discoveredMeshPeers = LinkedHashMap<String, MeshPeerDiscovery.DiscoveredPeer>()
     private val roomName = "OPEN CHANNEL"
     private var hostingRoom = false
@@ -58,6 +67,7 @@ class MainActivity : Activity() {
             onStatus = { message -> runOnUiThread { if (!node.isReady()) status.text = message } }
         )
         node = WalkieTalkieService.currentNode() ?: LocalVoiceNode()
+        chatTransport = ChatTransport(onMessage = { message -> runOnUiThread { showChatMessage(message) } }, onStatus = { message -> runOnUiThread { if (::chatStatus.isInitialized) chatStatus.text = message } })
         meshDiscovery = MeshPeerDiscovery(
             onPeerFound = { peer -> runOnUiThread { addDiscoveredMeshPeer(peer) } },
             onStatus = { message -> runOnUiThread { if (::meshStatusText.isInitialized) meshStatusText.text = message } }
@@ -74,6 +84,7 @@ class MainActivity : Activity() {
                             hostingRoom = true
                             WalkieTalkieService.start(this, node)
                             node.startHost(roomName)
+                            chatTransport.startHost(nameInput.text.toString().trim().ifBlank { "Host" })
                             status.text = "Wi-Fi Direct group ready · invite ${node.currentInviteCode()}"
                         } else if (ownerAddress.isNotBlank()) {
                             connectToRoom(ownerAddress)
@@ -255,7 +266,7 @@ class MainActivity : Activity() {
         home.addView(talkButton,LinearLayout.LayoutParams(-1,-2).apply { topMargin=6.toDp() })
         card(home,"HOW IT WORKS · TALK","একবার চাপলে মাইক চালু হবে এবং কথা পাঠাবে। কথা শেষ হলে আবার চাপুন—মাইক বন্ধ হবে। এক সময়ে একজন কথা বলতে পারবেন।")
         action(home,"DISCONNECT FROM CHANNEL",R.drawable.ic_call_end) {
-            node.stop(); WalkieTalkieService.stop(this); wifiDirect.removeGroup(); discovery.stopAdvertising()
+            node.stop(); chatTransport.stop(); WalkieTalkieService.stop(this); wifiDirect.removeGroup(); discovery.stopAdvertising()
             status.text="Disconnected"; talkButton.tag=false; talkButton.isEnabled=false; talkButton.alpha=.45f; talkButton.text="TAP TO TALK"
             rosterText.text="No members connected"; speakerText.text="●  Channel is free"
         }
@@ -270,7 +281,7 @@ class MainActivity : Activity() {
         card(connect,"HOW IT WORKS · FIND","অন্য ফোনে অ্যাপ খোলা রাখুন। তালিকায় ডিভাইস এলে নামের ওপর চাপ দিয়ে যুক্ত হন।")
         section(connect,"WI-FI / MOBILE HOTSPOT")
         action(connect,"START A CHANNEL · HOST",R.drawable.ic_radio) {
-            if(hasAudioPermission()) { discovered.clear(); discoveredContainer.removeAllViews(); hostingRoom=true; WalkieTalkieService.start(this,node); node.startHost(roomName); status.text="Starting open channel · nearby phones can join" } else requestAudioPermission()
+            if(hasAudioPermission()) { discovered.clear(); discoveredContainer.removeAllViews(); hostingRoom=true; WalkieTalkieService.start(this,node); node.startHost(roomName); chatTransport.startHost(nameInput.text.toString().trim().ifBlank { "Host" }); status.text="Starting open channel · nearby phones can join" } else requestAudioPermission()
         }
         card(connect,"HOW IT WORKS · HOST","সব ফোন একই Wi-Fi বা একটি ফোনের হটস্পটে যুক্ত করুন। একটি ফোন Host হবে। অন্য ফোনে Nearby Channels খুলে চ্যানেলের নাম চাপলেই যুক্ত হবে—IP বা invite code লাগবে না।")
         card(connect,"OPEN CHANNEL","চ্যানেল সবসময় উন্মুক্ত থাকবে। একই স্থানীয় Wi-Fi বা হটস্পটে থাকা ফোন Nearby Channels থেকে IP বা invite code ছাড়াই যুক্ত হতে পারবে।")
@@ -326,6 +337,29 @@ class MainActivity : Activity() {
         card(mesh,"HOW IT WORKS · MESH JOIN","ইনভাইট কোড লাগবে না। Nearby mesh peer খুঁজে তার সঙ্গে যুক্ত হন। Mesh relay চালু রাখতে অংশগ্রহণকারী ফোনগুলোকে কাছাকাছি ও একই স্থানীয় নেটওয়ার্কে থাকতে হবে। Mesh-only সদস্যদের private call এখনো সমর্থিত নয়।")
         pages.addView(mesh)
 
+
+        val chat=page("Channel chat","Send messages, photos and voice notes over the local network.")
+        chatStatus=TextView(this).apply { text="Chat connects automatically with the channel"; textSize=12f; setTextColor(accent); setPadding(2,5,2,10) }
+        chat.addView(chatStatus)
+        chatMessages=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        chat.addView(chatMessages)
+        chatInput=field("Write a message…")
+        chat.addView(chatInput,LinearLayout.LayoutParams(-1,-2).apply { topMargin=8.toDp() })
+        action(chat,"SEND MESSAGE",R.drawable.ic_link) {
+            val value=chatInput.text.toString().trim()
+            if(value.isNotEmpty()) {
+                if(chatTransport.send(ChatTransport.TEXT,"",value.toByteArray(Charsets.UTF_8))) chatInput.setText("")
+                else Toast.makeText(this,"Chat is not connected yet",Toast.LENGTH_SHORT).show()
+            }
+        }
+        action(chat,"SEND PHOTO",R.drawable.ic_link) {
+            val intent=android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).apply { type="image/*"; addCategory(android.content.Intent.CATEGORY_OPENABLE) }
+            startActivityForResult(android.content.Intent.createChooser(intent,"Choose a photo"),52)
+        }
+        action(chat,"RECORD / SEND VOICE NOTE",R.drawable.ic_mic) { toggleVoiceRecording() }
+        card(chat,"HOW IT WORKS · CHAT","টেক্সট, ছবি ও ভয়েস নোট একই স্থানীয় Wi-Fi বা হটস্পটে থাকা এই চ্যানেলের সদস্যদের কাছে পাঠানো হবে। ইন্টারনেট সার্ভার ব্যবহার হবে না।")
+        pages.addView(chat)
+
         val calls=page("Private calls","Have a one-to-one conversation inside your channel.")
         memberActions=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }; calls.addView(memberActions)
         card(calls,"HOW IT WORKS · CALL","চ্যানেলের সদস্যদের তালিকা এখানে আসবে। যাকে কল করতে চান তার Private Call চাপুন। অপর ফোনে Accept করলে দুজন কথা বলতে পারবেন।")
@@ -335,9 +369,9 @@ class MainActivity : Activity() {
         pages.addView(calls)
 
         val nav=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER; setPadding(4,5,4,7); setBackgroundColor(Color.rgb(12,20,32)) }
-        val pageViews=listOf(home,connect,mesh,calls)
-        val labels=listOf("HOME","CONNECT","MESH","CALLS")
-        val icons=listOf(R.drawable.ic_radio,R.drawable.ic_link,R.drawable.ic_wifi_direct,R.drawable.ic_call)
+        val pageViews=listOf(home,connect,mesh,chat,calls)
+        val labels=listOf("HOME","CONNECT","MESH","CHAT","CALLS")
+        val icons=listOf(R.drawable.ic_radio,R.drawable.ic_link,R.drawable.ic_wifi_direct,R.drawable.ic_link,R.drawable.ic_call)
         fun showPage(index:Int) {
             pageViews.forEachIndexed { i,v -> v.visibility=if(i==index) android.view.View.VISIBLE else android.view.View.GONE }
             scroll.scrollTo(0,0)
@@ -358,6 +392,63 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
+
+
+    private fun showChatMessage(message: ChatTransport.Message) {
+        if (!::chatMessages.isInitialized) return
+        val row=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(12,9,12,9); background=android.graphics.drawable.GradientDrawable().apply { cornerRadius=12f*resources.displayMetrics.density; setColor(Color.rgb(20,34,49)) } }
+        row.addView(TextView(this).apply { text=message.sender; textSize=11f; setTextColor(accent); typeface=Typeface.DEFAULT_BOLD })
+        if(message.kind==ChatTransport.TEXT) {
+            row.addView(TextView(this).apply { text=String(message.payload,Charsets.UTF_8); textSize=14f; setTextColor(Color.WHITE) })
+        } else {
+            val fallback=if(message.kind==ChatTransport.IMAGE) "photo.jpg" else "voice.m4a"
+            val file=File(cacheDir,"chat_"+message.receivedAt+"_"+message.fileName.ifBlank { fallback })
+            try { file.writeBytes(message.payload) } catch (_:Exception) {}
+            row.addView(TextView(this).apply { text=if(message.kind==ChatTransport.IMAGE) "Photo received · "+file.name else "Voice note received"; textSize=13f; setTextColor(Color.WHITE) })
+            if(message.kind==ChatTransport.VOICE) {
+                val play=actionButton("PLAY VOICE NOTE")
+                play.setOnClickListener { try { MediaPlayer().apply { setDataSource(file.absolutePath); setOnPreparedListener { it.start() }; setOnCompletionListener { it.release() }; prepareAsync() } } catch (_:Exception) { Toast.makeText(this@MainActivity,"Cannot play voice note",Toast.LENGTH_SHORT).show() } }
+                row.addView(play)
+            }
+        }
+        chatMessages.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=5.toDp() })
+    }
+
+    private fun toggleVoiceRecording() {
+        if(voiceRecorder==null) {
+            val file=File(cacheDir,"voice_"+System.currentTimeMillis()+".m4a")
+            try {
+                val recorder=if(Build.VERSION.SDK_INT>=31) MediaRecorder(this) else MediaRecorder()
+                recorder.setAudioSource(MediaRecorder.AudioSource.MIC); recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC); recorder.setOutputFile(file.absolutePath)
+                recorder.prepare(); recorder.start(); voiceRecorder=recorder; voiceFile=file
+                Toast.makeText(this,"Recording… tap again to send",Toast.LENGTH_LONG).show()
+            } catch(e:Exception) { try { voiceRecorder?.release() } catch (_:Exception) {}; voiceRecorder=null; Toast.makeText(this,"Recording failed",Toast.LENGTH_SHORT).show() }
+        } else {
+            try {
+                voiceRecorder?.stop(); voiceRecorder?.release()
+                val file=voiceFile; voiceRecorder=null; voiceFile=null
+                if(file!=null && file.exists() && file.length() in 1..ChatTransport.MAX_PAYLOAD.toLong()) {
+                    val sent=chatTransport.send(ChatTransport.VOICE,file.name,file.readBytes())
+                    Toast.makeText(this,if(sent) "Voice note sent" else "Chat is not connected",Toast.LENGTH_SHORT).show()
+                } else Toast.makeText(this,"Voice note too large or empty",Toast.LENGTH_SHORT).show()
+            } catch (_:Exception) { try { voiceRecorder?.release() } catch (_:Exception) {}; voiceRecorder=null; voiceFile=null; Toast.makeText(this,"Could not send voice note",Toast.LENGTH_SHORT).show() }
+        }
+    }
+
+    @Deprecated("Deprecated in Android API")
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:android.content.Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==52 && resultCode==RESULT_OK) {
+            val uri=data?.data ?: return
+            try {
+                val bytes=contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return
+                if(bytes.size>ChatTransport.MAX_PAYLOAD) { Toast.makeText(this,"Photo exceeds 4 MB",Toast.LENGTH_LONG).show(); return }
+                val sent=chatTransport.send(ChatTransport.IMAGE,"photo.jpg",bytes)
+                Toast.makeText(this,if(sent) "Photo sent" else "Chat is not connected",Toast.LENGTH_SHORT).show()
+            } catch (_:Exception) { Toast.makeText(this,"Photo could not be read",Toast.LENGTH_SHORT).show() }
+        }
+    }
 
     private fun displayMemberName(original: String): String =
         memberNicknames[original]?.takeIf { it.isNotBlank() } ?: original
@@ -442,7 +533,8 @@ class MainActivity : Activity() {
         val displayNameIsPublic = getSharedPreferences("channel_settings", MODE_PRIVATE).getBoolean("display_name_public", true)
         val networkDisplayName = if (displayNameIsPublic) nameInput.text.toString().trim().ifBlank { "Guest" } else "Private member"
         node.joinHost(ip, port, networkDisplayName, code)
-        status.text = "Pairing securely with $ip…"
+        chatTransport.connect(ip, nameInput.text.toString().trim().ifBlank { "Guest" })
+        status.text = "Joining open channel…"
     }
 
     private fun handlePrivateCallEvent(event: String, person: String) {
@@ -558,6 +650,14 @@ class MainActivity : Activity() {
                 Toast.LENGTH_LONG
             ).show()
         }
+    }
+
+    override fun onDestroy() {
+        try { voiceRecorder?.stop() } catch (_:Exception) {}
+        try { voiceRecorder?.release() } catch (_:Exception) {}
+        voiceRecorder=null
+        chatTransport.stop()
+        super.onDestroy()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
