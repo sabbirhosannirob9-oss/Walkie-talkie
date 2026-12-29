@@ -282,6 +282,21 @@ class MainActivity : Activity() {
         connect.addView(channelVisibilitySwitch)
         card(connect,"HOW IT WORKS · PRIVACY","Public করলে একই স্থানীয় নেটওয়ার্কের Nearby Channels তালিকায় চ্যানেলটি দেখা যাবে। Private করলে স্বয়ংক্রিয় বিজ্ঞাপন বন্ধ থাকবে; IP ও Invite Code দিয়ে সরাসরি যুক্ত হতে হবে।")
 
+        section(connect,"DISPLAY NAME PRIVACY")
+        val displayNamePublicSwitch = Switch(this).apply {
+            text = "Show my display name to channel members"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            isChecked = getSharedPreferences("channel_settings", MODE_PRIVATE).getBoolean("display_name_public", true)
+            setPadding(3, 10, 3, 10)
+            setOnCheckedChangeListener { _, isPublic ->
+                getSharedPreferences("channel_settings", MODE_PRIVATE).edit().putBoolean("display_name_public", isPublic).apply()
+                status.text = if (isPublic) "Your chosen display name will be shared when joining" else "Your identity will appear as Private member when joining"
+            }
+        }
+        connect.addView(displayNamePublicSwitch)
+        card(connect,"HOW IT WORKS · DISPLAY NAME","এটি শুধু তুমি অন্যের চ্যানেলে JOIN করলে প্রযোজ্য। Public থাকলে তোমার দেওয়া নাম সদস্যরা দেখবে; Private থাকলে তারা “Private member” দেখবে। তুমি অন্যদের যে নিকনেইম দাও, সেগুলো আগের মতো শুধু তোমার ফোনেই থাকবে।")
+
         addressInput=field("Host phone local IP address")
         connect.addView(addressInput,LinearLayout.LayoutParams(-1,-2).apply { topMargin=8.toDp() })
         nameInput=field("Your display name","Guest")
@@ -446,7 +461,9 @@ class MainActivity : Activity() {
             Toast.makeText(this, e.message ?: "A valid invite code is required", Toast.LENGTH_LONG).show()
             return
         }
-        node.joinHost(ip, port, nameInput.text.toString().trim().ifBlank { "Guest" }, code)
+        val displayNameIsPublic = getSharedPreferences("channel_settings", MODE_PRIVATE).getBoolean("display_name_public", true)
+        val networkDisplayName = if (displayNameIsPublic) nameInput.text.toString().trim().ifBlank { "Guest" } else "Private member"
+        node.joinHost(ip, port, networkDisplayName, code)
         status.text = "Pairing securely with $ip…"
     }
 
