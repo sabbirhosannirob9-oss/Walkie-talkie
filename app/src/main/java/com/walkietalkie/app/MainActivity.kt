@@ -182,6 +182,10 @@ class MainActivity : Activity() {
             }
         }
         root.addView(inviteCodeText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
+        node.currentInviteCode().takeIf { node.isHostingRoom() && it.isNotBlank() }?.let { code ->
+            inviteCodeText.visibility = android.view.View.VISIBLE
+            inviteCodeText.text = "CHANNEL INVITE  ·  $code\nLong-press to copy"
+        }
 
         root.addView(sectionTitle("CHANNEL MEMBERS"))
         rosterText = TextView(this).apply {
