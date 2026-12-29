@@ -46,6 +46,8 @@ class LocalVoiceNode(
         private const val PRIVATE_STARTED = 15
         private const val PRIVATE_END = 16
         private const val PRIVATE_AUDIO = 17
+        private const val AUDIO_OPUS = 18
+        private const val PRIVATE_AUDIO_OPUS = 19
         const val MAX_ROOM_MEMBERS = 50
     }
 
@@ -81,6 +83,7 @@ class LocalVoiceNode(
     @Volatile private var lastHostIp: String = ""
     @Volatile private var lastHostPort: Int = PORT
     @Volatile private var playback: PcmJitterPlayer? = null
+    private val opusCodec = OpusAudioCodec()
     private val floorLock = Any()
     @Volatile private var server: ServerSocket? = null
     @Volatile private var client: Peer? = null
@@ -209,6 +212,7 @@ class LocalVoiceNode(
                 synchronized(peer.output) {
                     peer.output.writeInt(JOIN)
                     peer.output.writeUTF(displayName)
+                    peer.output.writeBoolean(opusCodec.isAvailable)
                     peer.output.flush()
                 }
                 readPeer(peer, false)
@@ -381,40 +385,30 @@ class LocalVoiceNode(
             if (hosting) {
                 if (privateCaller != "Host") return
                 val target = peers.firstOrNull { it.joined && it.name == privateTarget } ?: return
-                sendPrivateAudio(target, bytes)
-                playback?.offer(bytesToSamples(bytes))
+                val samples = bytesToSamples(bytes)
+                sendPrivateAudio(target, bytes, opusCodec.encode(samples))
+                playback?.offer(samples)
             } else {
                 val peer = client ?: return
                 try {
-                    synchronized(peer.output) {
-                        peer.output.writeInt(PRIVATE_AUDIO)
-                        peer.output.writeInt(bytes.size)
-                        peer.output.write(bytes)
-                        peer.output.flush()
-                    }
+                    val encoded = if (peer.useOpus) opusCodec.encode(bytesToSamples(bytes)) else null
+                    writeAudioPacket(peer, bytes, encoded, private = true)
                 } catch (_: Exception) { removePeer(peer) }
             }
             return
         }
         if (hosting) {
             if (!hostHasFloor) return
-            val samples = ShortArray(bytes.size / 2) { i ->
-                (((bytes[i * 2 + 1].toInt() shl 8) or
-                    (bytes[i * 2].toInt() and 0xff))).toShort()
-            }
+            val samples = bytesToSamples(bytes)
             playback?.offer(samples)
             voiceListener(samples)
-            relayAudio(null, bytes)
+            relayAudio(null, bytes, opusCodec.encode(samples))
         } else {
             val peer = client ?: return
             if (!clientHasFloor) return
             try {
-                synchronized(peer.output) {
-                    peer.output.writeInt(AUDIO)
-                    peer.output.writeInt(bytes.size)
-                    peer.output.write(bytes)
-                    peer.output.flush()
-                }
+                val encoded = if (peer.useOpus) opusCodec.encode(bytesToSamples(bytes)) else null
+                writeAudioPacket(peer, bytes, encoded, private = false)
             } catch (_: Exception) {
                 removePeer(peer)
             }
@@ -480,28 +474,38 @@ class LocalVoiceNode(
                             privateCallListener("ended", "")
                         }
                     }
-                    PRIVATE_AUDIO -> {
+                    PRIVATE_AUDIO, PRIVATE_AUDIO_OPUS -> {
+                        val isOpus = type == PRIVATE_AUDIO_OPUS
                         val size = peer.input.readInt()
-                        if (size !in 2..MAX_FRAME_BYTES || size % 2 != 0) {
-                            throw IllegalStateException("Invalid private audio frame")
-                        }
-                        val bytes = ByteArray(size)
-                        peer.input.readFully(bytes)
+                        val validSize = if (isOpus) size in 1..OpusAudioCodec.MAX_PACKET_BYTES
+                            else size in 2..MAX_FRAME_BYTES && size % 2 == 0
+                        if (!validSize) throw IllegalStateException("Invalid private audio frame")
+                        val payload = ByteArray(size)
+                        peer.input.readFully(payload)
+                        val samples = if (isOpus) {
+                            if (isHost) peer.opusDecoder?.decode(payload) else opusCodec.decode(payload)
+                        } else bytesToSamples(payload)
+                        if (samples == null) continue
                         if (isHost) {
                             if (!privateCallActive) continue
                             val otherName = if (peer.name == privateCaller) privateTarget else privateCaller
-                            if (otherName == "Host") {
-                                playback?.offer(bytesToSamples(bytes))
-                            } else {
-                                peers.firstOrNull { it.joined && it.name == otherName }?.let { sendPrivateAudio(it, bytes) }
+                            if (otherName == "Host") playback?.offer(samples)
+                            else peers.firstOrNull { it.joined && it.name == otherName }?.let {
+                                val pcm = samplesToBytes(samples)
+                                val encoded = if (isOpus) payload else opusCodec.encode(samples)
+                                sendPrivateAudio(it, pcm, encoded)
                             }
                         } else {
-                            playback?.offer(bytesToSamples(bytes))
+                            playback?.offer(samples)
+                            voiceListener(samples)
                         }
                     }
                     JOIN -> {
                         if (!isHost || peer.joined) throw IllegalStateException("Unexpected join packet")
                         val requestedName = peer.input.readUTF().trim().take(24).ifBlank { "Guest" }
+                        val clientSupportsOpus = peer.input.readBoolean()
+                        peer.useOpus = opusCodec.isAvailable && clientSupportsOpus
+                        peer.opusDecoder = if (peer.useOpus) OpusAudioCodec() else null
                         val usedNames = peers.filter { it.joined }.map { it.name }.toSet() + "Host"
                         var candidate = requestedName
                         var suffix = 2
@@ -521,22 +525,27 @@ class LocalVoiceNode(
                         publishRoom()
                         statusListener("${peer.name} joined · ${peers.size + 1}/$MAX_ROOM_MEMBERS")
                     }
-                    AUDIO -> {
+                    AUDIO, AUDIO_OPUS -> {
+                        val isOpus = type == AUDIO_OPUS
                         val size = peer.input.readInt()
-                        if (size !in 2..MAX_FRAME_BYTES || size % 2 != 0) {
-                            throw IllegalStateException("Invalid audio frame")
-                        }
-                        val bytes = ByteArray(size)
-                        peer.input.readFully(bytes)
+                        val validSize = if (isOpus) size in 1..OpusAudioCodec.MAX_PACKET_BYTES
+                            else size in 2..MAX_FRAME_BYTES && size % 2 == 0
+                        if (!validSize) throw IllegalStateException("Invalid audio frame")
+                        val payload = ByteArray(size)
+                        peer.input.readFully(payload)
                         if (isHost) {
-                            if (peer.floorGranted && currentSpeaker == peer.name) relayAudio(peer, bytes)
-                        } else {
-                            val samples = ShortArray(size / 2) { i ->
-                                (((bytes[i * 2 + 1].toInt() shl 8) or
-                                    (bytes[i * 2].toInt() and 0xff))).toShort()
+                            if (peer.floorGranted && currentSpeaker == peer.name) {
+                                if (isOpus) {
+                                    val samples = peer.opusDecoder?.decode(payload)
+                                    if (samples != null) relayAudio(peer, samplesToBytes(samples), payload)
+                                } else relayAudio(peer, payload)
                             }
-                            playback?.offer(samples)
-                            voiceListener(samples)
+                        } else {
+                            val samples = if (isOpus) opusCodec.decode(payload) else bytesToSamples(payload)
+                            if (samples != null) {
+                                playback?.offer(samples)
+                                voiceListener(samples)
+                            }
                         }
                     }
                     FLOOR_REQUEST -> {
@@ -584,6 +593,7 @@ class LocalVoiceNode(
                     ROOM_INFO -> {
                         if (isHost) continue
                         roomName = peer.input.readUTF()
+                        peer.useOpus = peer.input.readBoolean()
                         ready.set(true)
                         statusListener("Joined $roomName")
                     }
@@ -612,15 +622,25 @@ class LocalVoiceNode(
         } catch (_: Exception) { removePeer(peer) }
     }
 
-    private fun sendPrivateAudio(peer: Peer, bytes: ByteArray) {
-        try {
-            synchronized(peer.output) {
-                peer.output.writeInt(PRIVATE_AUDIO)
-                peer.output.writeInt(bytes.size)
-                peer.output.write(bytes)
-                peer.output.flush()
-            }
-        } catch (_: Exception) { removePeer(peer) }
+    private fun sendPrivateAudio(peer: Peer, pcm: ByteArray, encoded: ByteArray? = null) {
+        try { writeAudioPacket(peer, pcm, encoded, private = true) }
+        catch (_: Exception) { removePeer(peer) }
+    }
+
+    private fun writeAudioPacket(peer: Peer, pcm: ByteArray, encoded: ByteArray?, private: Boolean) {
+        val useOpus = peer.useOpus && encoded != null
+        val payload = if (useOpus) encoded!! else pcm
+        synchronized(peer.output) {
+            peer.output.writeInt(when {
+                private && useOpus -> PRIVATE_AUDIO_OPUS
+                private -> PRIVATE_AUDIO
+                useOpus -> AUDIO_OPUS
+                else -> AUDIO
+            })
+            peer.output.writeInt(payload.size)
+            peer.output.write(payload)
+            peer.output.flush()
+        }
     }
 
     private fun bytesToSamples(bytes: ByteArray): ShortArray =
@@ -628,16 +648,19 @@ class LocalVoiceNode(
             (((bytes[i * 2 + 1].toInt() shl 8) or (bytes[i * 2].toInt() and 0xff))).toShort()
         }
 
-    private fun relayAudio(sender: Peer?, bytes: ByteArray) {
+    private fun samplesToBytes(samples: ShortArray): ByteArray = ByteArray(samples.size * 2).also { bytes ->
+        for (i in samples.indices) {
+            bytes[i * 2] = (samples[i].toInt() and 0xff).toByte()
+            bytes[i * 2 + 1] = (samples[i].toInt() shr 8).toByte()
+        }
+    }
+
+    private fun relayAudio(sender: Peer?, pcm: ByteArray, encoded: ByteArray? = null) {
+        val compressed = encoded ?: if (peers.any { it !== sender && it.joined && it.useOpus })
+            opusCodec.encode(bytesToSamples(pcm)) else null
         peers.filter { it !== sender && it.joined }.forEach { target ->
-            try {
-                synchronized(target.output) {
-                    target.output.writeInt(AUDIO)
-                    target.output.writeInt(bytes.size)
-                    target.output.write(bytes)
-                    target.output.flush()
-                }
-            } catch (_: Exception) { removePeer(target) }
+            try { writeAudioPacket(target, pcm, compressed, private = false) }
+            catch (_: Exception) { removePeer(target) }
         }
     }
 
@@ -654,6 +677,7 @@ class LocalVoiceNode(
         synchronized(peer.output) {
             peer.output.writeInt(ROOM_INFO)
             peer.output.writeUTF(roomName)
+            peer.output.writeBoolean(peer.useOpus)
             peer.output.flush()
         }
     }
@@ -750,6 +774,7 @@ class LocalVoiceNode(
                     synchronized(peer.output) {
                         peer.output.writeInt(JOIN)
                         peer.output.writeUTF(displayName)
+                        peer.output.writeBoolean(opusCodec.isAvailable)
                         peer.output.flush()
                     }
                     connected = true
@@ -804,6 +829,8 @@ class LocalVoiceNode(
     private class Peer(val socket: Socket) {
         val input = DataInputStream(socket.getInputStream())
         val output = DataOutputStream(socket.getOutputStream())
+        @Volatile var useOpus: Boolean = false
+        @Volatile var opusDecoder: OpusAudioCodec? = null
         @Volatile var name: String = "Guest"
         @Volatile var joined: Boolean = false
         @Volatile var floorGranted: Boolean = false

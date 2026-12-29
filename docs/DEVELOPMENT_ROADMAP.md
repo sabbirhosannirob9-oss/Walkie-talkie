@@ -15,7 +15,7 @@
 | 3 | Channel identity, join/leave and member roster | Basic implementation added; CI/device verification pending |
 | 4 | Push-to-talk floor control: one active speaker | Host-authoritative grant/release added; CI/device verification pending |
 | 5 | Private one-to-one voice calls | Host-routed full-duplex signaling/audio added; CI and multi-device tests pending |
-| 6 | Bounded PCM playback queue, echo/noise processing and audio tuning | Queue + platform AEC/NS hooks added; CI/device tuning pending |
+| 6 | Opus voice compression, bounded playback queue, echo/noise processing and audio tuning | Initial 16 kHz mono Opus VOIP codec and per-peer negotiation/PCM fallback wired for room and private audio; CI/device quality and performance tests pending |
 | 7 | Wi-Fi Direct discovery and peer connections | Initial controller/UI added: create group, discover peers, connect selected peer and route TCP voice through group owner; Android 6–12 discovery now checks that Location services are enabled; CI and multi-device verification pending |
 | 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Planned |
 | 9 | Pairing, identity, encrypted sessions and replay protection | Planned |
@@ -38,7 +38,8 @@ A phase is complete only after code is committed and Android CI passes. Hotspot 
 - Added a bounded 12-frame PCM playback queue (about 480 ms at the current 40 ms frame size).
 - Network receive workers enqueue copied audio frames instead of writing directly to AudioTrack. A dedicated worker performs playback writes.
 - If playback falls behind, the oldest queued frame is dropped to limit latency growth. This is a basic jitter/latency safeguard, not a true adaptive jitter buffer.
-- Opus compression, echo cancellation, noise suppression, packet-loss concealment and physical latency testing remain outstanding.
+- Added Concentus Opus VOIP encoding at 16 kHz mono, 24 kbps target, 40 ms frames. Opus is negotiated per connection; devices without an initialized codec continue using PCM. Room and private audio packet types carry an explicit PCM/Opus distinction. The host decodes each Opus sender with a per-peer decoder before playback and relays compressed packets to Opus-capable peers, falling back to PCM for others.
+- This is an initial implementation. Verify encoder/decoder behavior, CPU/battery use, packet timing, loss recovery, and audio quality on physical Android devices before considering the codec phase complete.
 
 ## Private calling progress
 - Added room-member selection and an incoming-call accept/reject prompt.
