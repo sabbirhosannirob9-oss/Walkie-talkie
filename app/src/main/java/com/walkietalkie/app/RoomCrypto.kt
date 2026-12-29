@@ -82,7 +82,11 @@ internal class RoomCrypto private constructor(private val key: ByteArray) {
             return RoomCrypto(MessageDigest.getInstance("SHA-256").digest(raw))
         }
 
-        fun createHost(): Pair<RoomCrypto, String> {\n            val raw = ByteArray(16).also(random::nextBytes)\n            val code = raw.joinToString("") { "%02X".format(it.toInt() and 0xff) }\n            return RoomCrypto(MessageDigest.getInstance("SHA-256").digest(raw)) to code\n        }
+        fun createHost(): Pair<RoomCrypto, String> {
+            val raw = ByteArray(16).also(random::nextBytes)
+            val code = raw.joinToString("") { "%02X".format(it.toInt() and 0xff) }
+            return RoomCrypto(MessageDigest.getInstance("SHA-256").digest(raw)) to code
+        }
 
         fun fromInviteCode(value: String): RoomCrypto {
             val normalized = value.replace("-", "").replace(" ", "").trim()
