@@ -14,8 +14,8 @@
 | 2 | Nearby device discovery and host address discovery | LAN broadcast implemented; device verification pending |
 | 3 | Channel identity, join/leave and member roster | Basic implementation added; CI/device verification pending |
 | 4 | Push-to-talk floor control: one active speaker | Host-authoritative grant/release added; CI/device verification pending |
-| 5 | Private one-to-one voice calls | Planned |
-| 6 | Bounded PCM playback queue to isolate socket reads from audio writes | Initial queue added; tuning/device tests pending |
+| 5 | Private one-to-one voice calls | Host-routed full-duplex signaling/audio added; CI and multi-device tests pending |
+| 6 | Bounded PCM playback queue, echo/noise processing and audio tuning | Queue + platform AEC/NS hooks added; CI/device tuning pending |
 | 7 | Wi-Fi Direct discovery and peer connections | Planned |
 | 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Planned |
 | 9 | Pairing, identity, encrypted sessions and replay protection | Planned |
@@ -39,3 +39,9 @@ A phase is complete only after code is committed and Android CI passes. Hotspot 
 - Network receive workers enqueue copied audio frames instead of writing directly to AudioTrack. A dedicated worker performs playback writes.
 - If playback falls behind, the oldest queued frame is dropped to limit latency growth. This is a basic jitter/latency safeguard, not a true adaptive jitter buffer.
 - Opus compression, echo cancellation, noise suppression, packet-loss concealment and physical latency testing remain outstanding.
+
+## Private calling progress
+- Added room-member selection and an incoming-call accept/reject prompt.
+- Added host-routed private call signaling. Only the selected caller and recipient receive private audio frames; the host relays the frames and does not broadcast them to the group.
+- Added full-duplex microphone capture for accepted private calls, plus Android AcousticEchoCanceler and NoiseSuppressor when the device exposes them.
+- Private calls currently depend on the existing local host-and-spoke TCP room. They are not internet/PSTN calls, and call signaling/audio are not yet encrypted. Real multi-device testing is required before treating this as reliable.
