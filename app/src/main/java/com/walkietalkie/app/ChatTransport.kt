@@ -117,7 +117,7 @@ class ChatTransport(
         } else {
             val socket = client ?: return false
             return try {
-                writeMessage(DataOutputStream(socket.getOutputStream()), message)
+                writeMessage(socket, message)
                 onMessage(message)
                 true
             } catch (_: Exception) { false }
