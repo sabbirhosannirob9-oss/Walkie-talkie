@@ -30,7 +30,7 @@ Native Kotlin Android app for internet-free voice communication over a reachable
 5. Hold **Hold to Transmit**. The host controls the speaking turn; another participant must wait until the current speaker releases it.
 
 ## Important limitations
-- This is a host-and-spoke local network, not a mesh network. Wi-Fi Direct group creation/discovery is being added, but multi-hop forwarding is not implemented.
+- The active voice transport is host-and-spoke over local TCP, not a working mesh network. Bounded mesh packet, hop-limit, duplicate-suppression and route-table primitives have been added as an isolated foundation; they are not connected to Wi-Fi Direct peer links or voice forwarding yet.
 - UDP discovery depends on hotspot/router broadcast behavior and may not work when client isolation is enabled.
 - Voice transport uses negotiated Opus packets when both ends support the codec, otherwise it falls back to raw 16 kHz mono PCM over TCP. A bounded playback queue limits latency buildup, but adaptive jitter handling, packet-loss recovery and real-device audio tuning are still needed.
 - Floor control is a basic first-come grant. There is no queue or priority system.
