@@ -27,6 +27,7 @@ class LocalVoiceNode(
 ) {
     companion object {
         private const val PORT = 47890
+        private const val PROTOCOL_VERSION = 2
         private const val SAMPLE_RATE = 16000
         private const val FRAME_SAMPLES = 640
         private const val MAX_FRAME_BYTES = FRAME_SAMPLES * 2
@@ -211,6 +212,7 @@ class LocalVoiceNode(
                 client = peer
                 synchronized(peer.output) {
                     peer.output.writeInt(JOIN)
+                    peer.output.writeInt(PROTOCOL_VERSION)
                     peer.output.writeUTF(displayName)
                     peer.output.writeBoolean(opusCodec.isAvailable)
                     peer.output.flush()
@@ -250,17 +252,8 @@ class LocalVoiceNode(
                 input.startRecording()
                 val buffer = ShortArray(FRAME_SAMPLES)
                 while (running.get() && talking.get()) {
-                    val count = input.read(buffer, 0, buffer.size)
-                    if (count > 0) {
-                        val bytes = ByteArray(count * 2)
-                        for (i in 0 until count) {
-                            bytes[i * 2] = (buffer[i].toInt() and 0xff).toByte()
-                            bytes[i * 2 + 1] = (buffer[i].toInt() shr 8).toByte()
-                        }
-                        sendAudio(bytes)
-                    } else if (count < 0) {
-                        throw IllegalStateException("Microphone read failed ($count)")
-                    }
+                    if (!readPcmFrame(input, buffer) { running.get() && talking.get() }) break
+                    sendAudio(samplesToBytes(buffer))
                 }
             } catch (e: Exception) {
                 if (running.get()) statusListener("Microphone error: ${e.localizedMessage}")
@@ -307,17 +300,8 @@ class LocalVoiceNode(
                 input.startRecording()
                 val buffer = ShortArray(FRAME_SAMPLES)
                 while (running.get() && privateAudioRunning.get() && privateCallActive) {
-                    val count = input.read(buffer, 0, buffer.size)
-                    if (count > 0) {
-                        val bytes = ByteArray(count * 2)
-                        for (i in 0 until count) {
-                            bytes[i * 2] = (buffer[i].toInt() and 0xff).toByte()
-                            bytes[i * 2 + 1] = (buffer[i].toInt() shr 8).toByte()
-                        }
-                        sendAudio(bytes)
-                    } else if (count < 0) {
-                        throw IllegalStateException("Private-call microphone read failed ($count)")
-                    }
+                    if (!readPcmFrame(input, buffer) { running.get() && privateAudioRunning.get() && privateCallActive }) break
+                    sendAudio(samplesToBytes(buffer))
                 }
             } catch (e: Exception) {
                 if (running.get() && privateCallActive) statusListener("Private call audio: ${e.localizedMessage}")
@@ -378,6 +362,16 @@ class LocalVoiceNode(
             clientHasFloor = false
             client?.let { sendControl(it, FLOOR_RELEASE) }
         }
+    }
+
+    private fun readPcmFrame(input: AudioRecord, frame: ShortArray, keepReading: () -> Boolean): Boolean {
+        var offset = 0
+        while (offset < frame.size && keepReading()) {
+            val count = input.read(frame, offset, frame.size - offset)
+            if (count < 0) throw IllegalStateException("Microphone read failed ($count)")
+            if (count > 0) offset += count
+        }
+        return offset == frame.size
     }
 
     private fun sendAudio(bytes: ByteArray) {
@@ -502,10 +496,19 @@ class LocalVoiceNode(
                     }
                     JOIN -> {
                         if (!isHost || peer.joined) throw IllegalStateException("Unexpected join packet")
+                        val protocolVersion = peer.input.readInt()
+                        if (protocolVersion != PROTOCOL_VERSION) {
+                            synchronized(peer.output) {
+                                peer.output.writeInt(REJECT)
+                                peer.output.writeUTF("App version mismatch · update both devices")
+                                peer.output.flush()
+                            }
+                            return
+                        }
                         val requestedName = peer.input.readUTF().trim().take(24).ifBlank { "Guest" }
                         val clientSupportsOpus = peer.input.readBoolean()
-                        peer.useOpus = opusCodec.isAvailable && clientSupportsOpus
-                        peer.opusDecoder = if (peer.useOpus) OpusAudioCodec() else null
+                        peer.useOpus = opusCodec.canEncode && clientSupportsOpus
+                        peer.opusDecoder = if (peer.useOpus) OpusAudioCodec(encodeEnabled = false, decodeEnabled = true) else null
                         val usedNames = peers.filter { it.joined }.map { it.name }.toSet() + "Host"
                         var candidate = requestedName
                         var suffix = 2
@@ -773,6 +776,7 @@ class LocalVoiceNode(
                     client = peer
                     synchronized(peer.output) {
                         peer.output.writeInt(JOIN)
+                        peer.output.writeInt(PROTOCOL_VERSION)
                         peer.output.writeUTF(displayName)
                         peer.output.writeBoolean(opusCodec.isAvailable)
                         peer.output.flush()
