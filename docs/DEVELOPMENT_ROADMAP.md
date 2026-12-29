@@ -19,7 +19,7 @@
 | 7 | Wi-Fi Direct discovery and peer connections | Planned |
 | 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Planned |
 | 9 | Pairing, identity, encrypted sessions and replay protection | Planned |
-| 10 | Android foreground service and screen-off/background operation | Planned |
+| 10 | Android foreground service and screen-off/background operation | Microphone foreground service added; starts when hosting/joining, owns the voice node after UI closes, ongoing low-importance notification; CI and physical screen-off tests pending |
 | 11 | Premium responsive UI, accessibility and localization | Original SVG brand asset + native vector launcher/header icon added; broader UI/accessibility/localization work planned |
 | 12 | Multi-device tests, performance tuning, release build and APK | Planned |
 
@@ -45,3 +45,12 @@ A phase is complete only after code is committed and Android CI passes. Hotspot 
 - Added host-routed private call signaling. Only the selected caller and recipient receive private audio frames; the host relays the frames and does not broadcast them to the group.
 - Added full-duplex microphone capture for accepted private calls, plus Android AcousticEchoCanceler and NoiseSuppressor when the device exposes them.
 - Private calls currently depend on the existing local host-and-spoke TCP room. They are not internet/PSTN calls, and call signaling/audio are not yet encrypted. Real multi-device testing is required before treating this as reliable.
+
+
+## Background session implementation
+- Added `WalkieTalkieService`, declared as a microphone foreground service with `FOREGROUND_SERVICE_MICROPHONE` permission.
+- Hosting/joining starts the service while the Activity is visible and microphone permission is granted. The service retains the active `LocalVoiceNode` after the Activity UI is destroyed.
+- The service posts an ongoing low-importance notification and is configured not to stop when the task is removed. The in-app Disconnect action stops the node and service.
+- Android 13+ notification permission is requested together with microphone permission. If notification permission is denied, Android may limit where the foreground-service notification is shown, but the service still must comply with system foreground-service rules.
+- Physical verification is still required on Android 10 and newer, including screen-off audio, app swipe-away, notification visibility, and vendor battery-management behavior. Force-stop and revoked microphone permission cannot be bypassed.
+- LAN discovery/advertising is currently Activity-owned; manual host-IP joining remains the fallback when the UI is not active.
