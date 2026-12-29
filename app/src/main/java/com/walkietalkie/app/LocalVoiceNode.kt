@@ -503,14 +503,16 @@ class LocalVoiceNode(
                     if (currentSpeaker.isEmpty()) {
                         currentSpeaker = member
                         meshFloorLeaseUntil = System.currentTimeMillis() + 8_000L
-                        sendMeshControl(MESH_FLOOR_GRANTED) { it.writeUTF(member) }
+                        sendMeshControl(MESH_FLOOR_GRANTED) { it.writeUTF(originId); it.writeUTF(member) }
                         broadcastSpeaker()
                     }
                 }
                 MESH_FLOOR_GRANTED -> {
                     if (hosting) return
+                    val targetId = input.readUTF()
                     val member = input.readUTF()
-                    if (member == displayName) {
+                    if (targetId == meshTransport.nodeId()) {
+                        displayName = member
                         clientHasFloor = true
                         statusListener("You have the mesh floor · speak now")
                     }
