@@ -20,6 +20,8 @@ class WalkieTalkieService : Service() {
         private const val CHANNEL_ID = "walkie_active_channel"
         private const val NOTIFICATION_ID = 47890
         @Volatile private var pendingNode: LocalVoiceNode? = null
+        @Volatile private var serviceNode: LocalVoiceNode? = null
+        fun currentNode(): LocalVoiceNode? = serviceNode ?: pendingNode
         @Volatile var active: Boolean = false
             private set
 
@@ -55,6 +57,7 @@ class WalkieTalkieService : Service() {
         }
         pendingNode?.let {
             node = it
+            serviceNode = it
             pendingNode = null
             active = true
         }
@@ -111,6 +114,7 @@ class WalkieTalkieService : Service() {
     override fun onDestroy() {
         active = false
         pendingNode = null
+        serviceNode = null
         node?.stop()
         node = null
         super.onDestroy()
