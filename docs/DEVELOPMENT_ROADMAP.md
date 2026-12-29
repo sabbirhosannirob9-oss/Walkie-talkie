@@ -10,7 +10,7 @@
 ## Phases
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Stabilize LAN transport, connection lifecycle, audio resources and room limits | Duplicate member names and private-call disconnect cleanup added; CI/device verification pending |
+| 1 | Stabilize LAN transport, connection lifecycle, audio resources and room limits | Duplicate member names, private-call disconnect cleanup and bounded client reconnect attempts added; CI/device verification pending |
 | 2 | Nearby device discovery and host address discovery | LAN broadcast implemented; device verification pending |
 | 3 | Channel identity, join/leave and member roster | Basic implementation added; CI/device verification pending |
 | 4 | Push-to-talk floor control: one active speaker | Host-authoritative grant/release added; CI/device verification pending |
@@ -55,6 +55,10 @@ A phase is complete only after code is committed and Android CI passes. Hotspot 
 - Physical verification is still required on Android 10 and newer, including screen-off audio, app swipe-away, notification visibility, and vendor battery-management behavior. Force-stop and revoked microphone permission cannot be bypassed.
 - LAN discovery/advertising is currently Activity-owned; manual host-IP joining remains the fallback when the UI is not active.
 
+
+## Reconnection implementation progress
+- Client sessions remember the last host IP/port and display name. When an established TCP connection drops, the client attempts a bounded reconnect sequence with increasing delays and re-sends the room JOIN handshake.
+- Manual Disconnect stops retries. Reconnect works only while the original host remains available at the same local address; it is not internet discovery or roaming. Physical hotspot/Wi-Fi Direct tests are required.
 
 ## Wi-Fi Direct implementation progress
 - Added `WifiDirectController` around Android `WifiP2pManager`: receiver registration, peer discovery, group creation, peer connect, and group-owner connection info.
