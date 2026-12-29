@@ -185,10 +185,10 @@ class LocalVoiceNode(
     fun isMeshOnly(): Boolean = meshOnly
 
     fun joinMeshRoom(name: String, code: String) {
-        val clientCrypto = RoomCrypto.openChannel()
+        val clientCrypto = RoomCrypto.fromInviteCode(code)
         if (!running.compareAndSet(false, true)) return
         pairingCrypto = clientCrypto
-        inviteCode = RoomCrypto.OPEN_CHANNEL_CODE
+        inviteCode = code.replace("-", "").replace(" ", "").uppercase()
         hosting = false
         meshOnly = true
         displayName = name.trim().ifBlank { "Guest" }.take(24)
@@ -294,12 +294,12 @@ class LocalVoiceNode(
         }
     }
 
-    fun joinHost(hostIp: String, port: Int = PORT, name: String = "Guest", code: String) {
-        val clientCrypto = RoomCrypto.fromInviteCode(code)
+    fun joinHost(hostIp: String, port: Int = PORT, name: String = "Guest", code: String = "") {
+        val clientCrypto = RoomCrypto.openChannel()
         if (!running.compareAndSet(false, true)) return
         pairingCrypto = clientCrypto
         roomCrypto = null
-        inviteCode = code.replace("-", "").replace(" ", "").uppercase()
+        inviteCode = RoomCrypto.OPEN_CHANNEL_CODE
         meshTransport.start(inviteCode)
         playback = PcmJitterPlayer()
         hosting = false
