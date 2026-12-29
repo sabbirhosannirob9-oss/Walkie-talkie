@@ -42,7 +42,8 @@ class ChatTransport(
         allowedMembers.addAll(names.map { it.trim() }.filter { it.isNotEmpty() })
         if (hosting && displayName.isNotBlank()) allowedMembers.add(displayName)
         peers.toList().forEach { peer ->
-            if (peerNames[peer] !in allowedMembers) {
+            val memberName = peerNames[peer]
+            if (memberName == null || memberName !in allowedMembers) {
                 peers.remove(peer)
                 peerLocks.remove(peer)
                 peerNames.remove(peer)
