@@ -214,6 +214,12 @@ class LocalVoiceNode(
     private fun sendAudio(bytes: ByteArray) {
         if (hosting) {
             if (!hostHasFloor) return
+            val samples = ShortArray(bytes.size / 2) { i ->
+                (((bytes[i * 2 + 1].toInt() shl 8) or
+                    (bytes[i * 2].toInt() and 0xff))).toShort()
+            }
+            play(samples)
+            onVoice(samples)
             relayAudio(null, bytes)
         } else {
             val peer = client ?: return
