@@ -14,7 +14,7 @@ This file is the implementation checklist and source of truth for the staged bui
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Stabilize LAN transport, connection lifecycle, audio resource handling and room limits | In progress |
-| 2 | Nearby device discovery and host address discovery | Planned |
+| 2 | Nearby device discovery and host address discovery | Implemented (LAN broadcast; device testing pending) |
 | 3 | Channel creation, join/leave, member roster and channel identity | Planned |
 | 4 | Push-to-talk floor control: one active speaker, queue and priority | Planned |
 | 5 | Private one-to-one voice calls | Planned |
@@ -32,7 +32,7 @@ This file is the implementation checklist and source of truth for the staged bui
 - Push-to-talk is disabled until the host socket is ready or a client is connected.
 - Host address display is best-effort; hotspot manufacturers use different subnets and may isolate clients.
 - The current audio protocol is raw 16 kHz mono PCM over TCP. It has no speaker arbitration yet; simultaneous speakers can overlap. Phase 4 must replace this with explicit floor control.
-- The current network is host-and-spoke only. No Wi-Fi Direct or multi-hop mesh exists yet.
+- Phase 2 adds UDP broadcast room discovery on the local LAN, with manual IP as fallback. Discovery can be blocked by hotspot client isolation/AP settings and needs real-device verification.\n- The current network is host-and-spoke only. No Wi-Fi Direct or multi-hop mesh exists yet.
 
 ## Verification policy
 A phase is marked complete only after its code is committed and the Android CI build passes. Features that require physical phones (hotspot reachability, audio quality, 50-member load, Wi-Fi Direct and mesh) must also be tested on real devices before being described as verified.
