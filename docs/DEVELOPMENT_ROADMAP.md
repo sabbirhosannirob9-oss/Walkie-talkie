@@ -10,7 +10,7 @@
 ## Phases
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Stabilize LAN transport, connection lifecycle, audio resources and room limits | Code updated; CI/device verification pending |
+| 1 | Stabilize LAN transport, connection lifecycle, audio resources and room limits | Duplicate member names and private-call disconnect cleanup added; CI/device verification pending |
 | 2 | Nearby device discovery and host address discovery | LAN broadcast implemented; device verification pending |
 | 3 | Channel identity, join/leave and member roster | Basic implementation added; CI/device verification pending |
 | 4 | Push-to-talk floor control: one active speaker | Host-authoritative grant/release added; CI/device verification pending |
@@ -20,7 +20,7 @@
 | 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Planned |
 | 9 | Pairing, identity, encrypted sessions and replay protection | Planned |
 | 10 | Android foreground service and screen-off/background operation | Planned |
-| 11 | Premium responsive UI, accessibility and localization | Planned |
+| 11 | Premium responsive UI, accessibility and localization | Original SVG brand asset + native vector launcher/header icon added; broader UI/accessibility/localization work planned |
 | 12 | Multi-device tests, performance tuning, release build and APK | Planned |
 
 ## Current technical limits
