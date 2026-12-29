@@ -25,6 +25,8 @@ class MainActivity : Activity() {
     private lateinit var discovery: LanDiscovery
     private lateinit var talkButton: Button
     private lateinit var discoveredContainer: LinearLayout
+    private lateinit var rosterText: TextView
+    private lateinit var speakerText: TextView
     private lateinit var addressInput: EditText
     private val roomName = "OPEN CHANNEL"
     private val discovered = LinkedHashMap<String, LanDiscovery.DiscoveredRoom>()
@@ -37,16 +39,21 @@ class MainActivity : Activity() {
         )
         node = LocalVoiceNode(
             onStatus = { message ->
-                if (message.startsWith("Hosting ")) {
-                    discovery.startAdvertising(roomName)
-                }
+                if (message.startsWith("Hosting ")) discovery.startAdvertising(roomName)
                 runOnUiThread {
                     status.text = message
                     talkButton.isEnabled = node.isReady()
                     talkButton.alpha = if (talkButton.isEnabled) 1f else 0.45f
                 }
             },
-            onVoice = { /* Audio playback is handled by LocalVoiceNode. */ }
+            onVoice = { },
+            onRoomUpdate = { names, speaker ->
+                runOnUiThread {
+                    if (names.isNotEmpty()) rosterText.text = names.joinToString("   •   ")
+                    else if (!node.isReady()) rosterText.text = "No members connected"
+                    speakerText.text = if (speaker.isBlank()) "Channel is free" else "Speaking: $speaker"
+                }
+            }
         )
         render()
         requestAudioPermission()
@@ -88,6 +95,23 @@ class MainActivity : Activity() {
         }
         root.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 28 })
 
+        root.addView(sectionTitle("CHANNEL MEMBERS"))
+        rosterText = TextView(this).apply {
+            text = "No members connected"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(14, 14, 14, 14)
+            setBackgroundColor(panel)
+        }
+        root.addView(rosterText)
+        speakerText = TextView(this).apply {
+            text = "Channel is free"
+            textSize = 12f
+            setTextColor(accent)
+            setPadding(4, 10, 4, 4)
+        }
+        root.addView(speakerText)
+
         root.addView(sectionTitle("YOUR NETWORK"))
         val host = actionButton("START A CHANNEL  ·  HOST")
         host.setOnClickListener {
@@ -116,9 +140,8 @@ class MainActivity : Activity() {
         val join = actionButton("JOIN BY IP")
         join.setOnClickListener {
             val ip = addressInput.text.toString().trim()
-            if (ip.isBlank()) {
-                Toast.makeText(this, "Enter the host phone's local IP address", Toast.LENGTH_LONG).show()
-            } else connectToRoom(ip)
+            if (ip.isBlank()) Toast.makeText(this, "Enter the host phone's local IP address", Toast.LENGTH_LONG).show()
+            else connectToRoom(ip)
         }
         root.addView(join)
 
@@ -129,14 +152,10 @@ class MainActivity : Activity() {
             discovery.startScanning()
         }
         root.addView(scan, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
-
-        discoveredContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, 4, 0, 0)
-        }
+        discoveredContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(discoveredContainer)
         root.addView(TextView(this).apply {
-            text = "Nearby discovery works only when the Wi-Fi/hotspot allows local broadcast traffic. If no room appears, use the host IP manually."
+            text = "Discovery depends on local Wi-Fi broadcast support. If no room appears, use the host IP."
             textSize = 11f
             setTextColor(Color.GRAY)
             setPadding(0, 8, 0, 0)
@@ -158,10 +177,8 @@ class MainActivity : Activity() {
                     MotionEvent.ACTION_DOWN -> {
                         if (node.isReady() && hasAudioPermission()) {
                             node.startTalking()
-                            text = "TRANSMITTING…"
-                        } else {
-                            Toast.makeText(this@MainActivity, "Connect to a channel first", Toast.LENGTH_SHORT).show()
-                        }
+                            text = "REQUESTING CHANNEL…"
+                        } else Toast.makeText(this@MainActivity, "Connect to a channel first", Toast.LENGTH_SHORT).show()
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -188,10 +205,12 @@ class MainActivity : Activity() {
                 talkButton.isEnabled = false
                 talkButton.alpha = 0.45f
                 talkButton.text = "HOLD TO TRANSMIT"
+                rosterText.text = "No members connected"
+                speakerText.text = "Channel is free"
             }
         })
         root.addView(TextView(this).apply {
-            text = "Room capacity target: ${LocalVoiceNode.MAX_ROOM_MEMBERS} devices including host. Actual performance depends on the hotspot and phones."
+            text = "Configured room limit: ${LocalVoiceNode.MAX_ROOM_MEMBERS} devices including host. Real-world capacity still needs testing."
             textSize = 11f
             setTextColor(Color.GRAY)
             setPadding(0, 12, 0, 0)
@@ -224,9 +243,7 @@ class MainActivity : Activity() {
                 .flatMap { it.inetAddresses.toList() }
                 .firstOrNull { !it.isLoopbackAddress && it is java.net.Inet4Address }
                 ?.hostAddress ?: "not available"
-        } catch (_: Exception) {
-            "not available"
-        }
+        } catch (_: Exception) { "not available" }
     }
 
     private fun sectionTitle(value: String) = TextView(this).apply {
@@ -251,9 +268,7 @@ class MainActivity : Activity() {
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun requestAudioPermission() {
-        if (Build.VERSION.SDK_INT >= 23 && !hasAudioPermission()) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
-        }
+        if (Build.VERSION.SDK_INT >= 23 && !hasAudioPermission()) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
     }
 
     override fun onRequestPermissionsResult(
@@ -261,13 +276,8 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 41) {
-            val granted = grantResults.isNotEmpty() &&
-                grantResults[0] == PackageManager.PERMISSION_GRANTED
-            Toast.makeText(
-                this,
-                if (granted) "Microphone permission granted" else "Microphone permission is required",
-                Toast.LENGTH_LONG
-            ).show()
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            Toast.makeText(this, if (granted) "Microphone permission granted" else "Microphone permission is required", Toast.LENGTH_LONG).show()
         }
     }
 
