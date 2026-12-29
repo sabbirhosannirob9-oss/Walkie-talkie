@@ -21,6 +21,8 @@ Native Kotlin Android app for internet-free voice communication over a reachable
 - Reopening the app reattaches the UI callbacks to the service-owned voice node rather than creating a second connection.
 - Initial Wi-Fi Direct support: create a P2P group, discover nearby P2P devices, select a peer, and connect the existing TCP voice room through the group-owner address.
 - Configured room admission cap: 50 devices including host. This is not a measured performance guarantee.
+- Channel discovery visibility can be switched between Public (LAN broadcast) and Private (broadcast disabled); Private mode still requires the invite code and does not implement host approval.
+- Members can assign local nicknames to other roster entries; aliases are saved on that phone only. Each joining member can separately choose whether their own display name is shared or shown as `Private member`.
 
 ## Quick test
 1. Install the same app build on at least two Android phones.
