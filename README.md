@@ -15,6 +15,7 @@ Native Kotlin Android app for internet-free voice communication over a reachable
 - Platform echo cancellation and noise suppression are enabled for private calls when supported by the Android device.
 - Host relays accepted voice frames to connected room members.
 - Bounded PCM playback queue separates socket receive work from audio output writes.
+- An Android microphone foreground service owns an active voice node so a connected room can continue while the app UI is backgrounded or the screen is off; Android displays an ongoing low-importance notification.
 - Configured room admission cap: 50 devices including host. This is not a measured performance guarantee.
 
 ## Quick test
@@ -32,6 +33,7 @@ Native Kotlin Android app for internet-free voice communication over a reachable
 - Private calls are limited to members of the same local room and are not encrypted yet. Duplicate display names are automatically disambiguated in the room roster. Android echo/noise effects are device-dependent.
 - The 50-member cap only limits admission in code. Reliable voice for 50 phones has not been tested.
 - All participants must use compatible versions of this app because the room protocol is versioned by app release, not negotiated dynamically.
+- Background operation is subject to Android and device-vendor process/battery policies. Force-stop, microphone permission revocation, or system restrictions can still stop the session. Nearby-room UDP discovery currently belongs to the UI lifecycle; use the host IP if discovery is unavailable in background.
 
 ## Roadmap
 See [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md).
