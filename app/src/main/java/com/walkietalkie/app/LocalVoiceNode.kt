@@ -2,8 +2,6 @@ package com.walkietalkie.app
 
 import android.media.AudioFormat
 import android.media.AudioRecord
-import android.media.AudioTrack
-import android.media.AudioManager
 import android.media.MediaRecorder
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -46,13 +44,12 @@ class LocalVoiceNode(
     private val running = AtomicBoolean(false)
     private val ready = AtomicBoolean(false)
     private val talking = AtomicBoolean(false)
-    private val playerLock = Any()
+    private val playback = PcmJitterPlayer()
     private val floorLock = Any()
     @Volatile private var server: ServerSocket? = null
     @Volatile private var client: Peer? = null
     @Volatile private var hosting = false
     @Volatile private var recorder: AudioRecord? = null
-    @Volatile private var player: AudioTrack? = null
     @Volatile private var roomName = "OPEN CHANNEL"
     @Volatile private var displayName = "Guest"
     @Volatile private var currentSpeaker = ""
@@ -218,7 +215,7 @@ class LocalVoiceNode(
                 (((bytes[i * 2 + 1].toInt() shl 8) or
                     (bytes[i * 2].toInt() and 0xff))).toShort()
             }
-            play(samples)
+            playback.offer(samples)
             onVoice(samples)
             relayAudio(null, bytes)
         } else {
@@ -268,7 +265,7 @@ class LocalVoiceNode(
                                 (((bytes[i * 2 + 1].toInt() shl 8) or
                                     (bytes[i * 2].toInt() and 0xff))).toShort()
                             }
-                            play(samples)
+                            playback.offer(samples)
                             onVoice(samples)
                         }
                     }
@@ -417,31 +414,6 @@ class LocalVoiceNode(
         }
     }
 
-    private fun play(samples: ShortArray) {
-        synchronized(playerLock) {
-            try {
-                var track = player
-                if (track == null) {
-                    val min = AudioTrack.getMinBufferSize(
-                        SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
-                    )
-                    if (min <= 0) return
-                    track = AudioTrack(
-                        AudioManager.STREAM_VOICE_CALL, SAMPLE_RATE,
-                        AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
-                        maxOf(min, MAX_FRAME_BYTES * 8), AudioTrack.MODE_STREAM
-                    )
-                    if (track.state != AudioTrack.STATE_INITIALIZED) {
-                        track.release()
-                        return
-                    }
-                    player = track
-                    track.play()
-                }
-                track.write(samples, 0, samples.size)
-            } catch (_: Exception) {}
-        }
-    }
 
     fun stop() {
         running.set(false)
@@ -452,12 +424,7 @@ class LocalVoiceNode(
         try { client?.socket?.close() } catch (_: Exception) {}
         try { recorder?.stop() } catch (_: Exception) {}
         try { recorder?.release() } catch (_: Exception) {}
-        synchronized(playerLock) {
-            try { player?.pause() } catch (_: Exception) {}
-            try { player?.flush() } catch (_: Exception) {}
-            try { player?.release() } catch (_: Exception) {}
-            player = null
-        }
+        playback.close()
         recorder = null
         server = null
         client = null
