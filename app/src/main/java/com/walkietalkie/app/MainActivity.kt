@@ -148,6 +148,7 @@ class MainActivity : Activity() {
                 discovered.clear()
                 discoveredContainer.removeAllViews()
                 hostingRoom = true
+                WalkieTalkieService.start(this, node)
                 node.startHost(roomName)
                 status.text = "Starting channel… Host IP: ${localIpv4Address()}"
             } else requestAudioPermission()
@@ -245,6 +246,7 @@ class MainActivity : Activity() {
             setPadding(16, 22, 16, 12)
             setOnClickListener {
                 node.stop()
+                WalkieTalkieService.stop(this)
                 discovery.stopAdvertising()
                 status.text = "Disconnected"
                 talkButton.isEnabled = false
@@ -279,6 +281,7 @@ class MainActivity : Activity() {
         }
         discovery.stopScanning()
         hostingRoom = false
+        WalkieTalkieService.start(this, node)
         node.joinHost(ip, port, nameInput.text.toString().trim().ifBlank { "Guest" })
         status.text = "Connecting to $ip…"
     }
@@ -360,7 +363,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        node.stop()
+        // The foreground service owns the active node; do not stop it when the UI closes.
         discovery.stop()
         super.onDestroy()
     }
