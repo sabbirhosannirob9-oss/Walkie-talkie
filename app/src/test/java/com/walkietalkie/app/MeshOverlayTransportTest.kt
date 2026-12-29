@@ -14,9 +14,12 @@ class MeshOverlayTransportTest {
         val invite = RoomCrypto.createHost().second
         val received = CountDownLatch(1)
         val actual = AtomicReference<ByteArray?>()
-        val aPort = freePort()
-        val bPort = freePort()
-        val cPort = freePort()
+        val reservations = List(3) { ServerSocket(0) }
+        val ports = reservations.map { it.localPort }
+        reservations.forEach { it.close() }
+        val aPort = ports[0]
+        val bPort = ports[1]
+        val cPort = ports[2]
         val a = MeshOverlayTransport({ _, _ -> }, {}, aPort)
         val b = MeshOverlayTransport({ _, _ -> }, {}, bPort)
         val c = MeshOverlayTransport({ payload, _ -> actual.set(payload); received.countDown() }, {}, cPort)
@@ -42,8 +45,6 @@ class MeshOverlayTransportTest {
             c.stop()
         }
     }
-
-    private fun freePort(): Int = ServerSocket(0).use { it.localPort }
 
     private fun waitUntil(timeoutMs: Long = 5000, condition: () -> Boolean): Boolean {
         val end = System.currentTimeMillis() + timeoutMs
