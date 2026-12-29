@@ -32,8 +32,8 @@ internal class RoomCrypto private constructor(private val key: ByteArray) {
 
     @Synchronized
     fun encrypt(plain: ByteArray, packetType: Int): ByteArray {
-        check(sendCounter < Long.MAX_VALUE) { "Audio session nonce limit reached" }
-        val nonce = localPrefix + ByteBuffer.allocate(COUNTER_BYTES).putLong(++sendCounter).array()
+        check(sendCounter < MAX_COUNTER) { "Audio session nonce limit reached" }
+        val nonce = localPrefix + ByteBuffer.allocate(COUNTER_BYTES).putInt(++sendCounter.toInt()).array()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
         cipher.updateAAD(ByteBuffer.allocate(4).putInt(packetType).array())
@@ -46,7 +46,7 @@ internal class RoomCrypto private constructor(private val key: ByteArray) {
         require(packet.size >= NONCE_BYTES + TAG_BYTES) { "Encrypted audio frame is too short" }
         val nonce = packet.copyOfRange(0, NONCE_BYTES)
         val prefix = nonce.copyOfRange(0, PREFIX_BYTES)
-        val counter = ByteBuffer.wrap(nonce).getLong(PREFIX_BYTES)
+        val counter = ByteBuffer.wrap(nonce).getInt(PREFIX_BYTES).toLong() and 0xffff_ffffL
         require(counter > lastReceivedCounter) { "Repeated or out-of-order encrypted audio frame" }
         val expectedPrefix = remotePrefix
         require(expectedPrefix == null || MessageDigest.isEqual(expectedPrefix, prefix)) { "Unexpected audio session nonce prefix" }
@@ -66,8 +66,9 @@ internal class RoomCrypto private constructor(private val key: ByteArray) {
     }
 
     companion object {
-        private const val PREFIX_BYTES = 4
-        private const val COUNTER_BYTES = 8
+        private const val PREFIX_BYTES = 8
+        private const val COUNTER_BYTES = 4
+        private const val MAX_COUNTER = 0xffff_ffffL
         private const val NONCE_BYTES = PREFIX_BYTES + COUNTER_BYTES
         private const val TAG_BYTES = 16
         private val random = SecureRandom()
