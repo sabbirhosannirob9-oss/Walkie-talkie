@@ -86,6 +86,7 @@ class MainActivity : Activity() {
         render()
         bindNodeCallbacks()
         requestAudioPermission()
+        discovery.startScanning()
     }
 
 
@@ -233,21 +234,29 @@ class MainActivity : Activity() {
         card(home,"HOW IT WORKS · CHANNEL","এখানে সংযুক্ত সদস্যদের নাম এবং কে কথা বলছে দেখা যাবে। সবুজ স্ট্যাটাস মানে চ্যানেল প্রস্তুত।")
         section(home,"PUSH TO TALK")
         talkButton=Button(this).apply {
-            text="HOLD TO TALK"; textSize=15f; letterSpacing=.04f; setTextColor(Color.rgb(5,25,30)); isAllCaps=false; minHeight=68
+            text="TAP TO TALK"; textSize=15f; letterSpacing=.04f; setTextColor(Color.rgb(5,25,30)); isAllCaps=false; minHeight=68
             setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_mic,0,0,0); compoundDrawablePadding=12
             background=android.graphics.drawable.GradientDrawable().apply { cornerRadius=18f*resources.displayMetrics.density; setColor(accent) }
             isEnabled=false; alpha=.45f
-            setOnTouchListener { _,e -> when(e.action) {
-                MotionEvent.ACTION_DOWN -> { if(node.isReady() && hasAudioPermission()) { node.startTalking(); text="TRANSMITTING…" } else Toast.makeText(this@MainActivity,"আগে একটি চ্যানেলে যুক্ত হন",Toast.LENGTH_SHORT).show(); true }
-                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> { node.stopTalking(); text="HOLD TO TALK"; true }
-                else -> true
-            } }
+            setOnClickListener {
+                if (!node.isReady() || !hasAudioPermission()) {
+                    Toast.makeText(this@MainActivity,"আগে একটি চ্যানেলে যুক্ত হন",Toast.LENGTH_SHORT).show()
+                } else if (talkButton.tag != true) {
+                    talkButton.tag = true
+                    text = "TRANSMITTING · TAP TO STOP"
+                    node.startTalking()
+                } else {
+                    talkButton.tag = false
+                    node.stopTalking()
+                    text = "TAP TO TALK"
+                }
+            }
         }
         home.addView(talkButton,LinearLayout.LayoutParams(-1,-2).apply { topMargin=6.toDp() })
-        card(home,"HOW IT WORKS · TALK","চ্যানেলে যুক্ত হওয়ার পর বোতামটি চেপে ধরে কথা বলুন। কথা শেষ হলে ছেড়ে দিন। এক সময়ে একজন কথা বলতে পারবেন।")
+        card(home,"HOW IT WORKS · TALK","একবার চাপলে মাইক চালু হবে এবং কথা পাঠাবে। কথা শেষ হলে আবার চাপুন—মাইক বন্ধ হবে। এক সময়ে একজন কথা বলতে পারবেন।")
         action(home,"DISCONNECT FROM CHANNEL",R.drawable.ic_call_end) {
             node.stop(); WalkieTalkieService.stop(this); wifiDirect.removeGroup(); discovery.stopAdvertising()
-            status.text="Disconnected"; talkButton.isEnabled=false; talkButton.alpha=.45f; talkButton.text="HOLD TO TALK"
+            status.text="Disconnected"; talkButton.tag=false; talkButton.isEnabled=false; talkButton.alpha=.45f; talkButton.text="TAP TO TALK"
             rosterText.text="No members connected"; speakerText.text="●  Channel is free"
         }
         pages.addView(home)
@@ -261,9 +270,9 @@ class MainActivity : Activity() {
         card(connect,"HOW IT WORKS · FIND","অন্য ফোনে অ্যাপ খোলা রাখুন। তালিকায় ডিভাইস এলে নামের ওপর চাপ দিয়ে যুক্ত হন।")
         section(connect,"WI-FI / MOBILE HOTSPOT")
         action(connect,"START A CHANNEL · HOST",R.drawable.ic_radio) {
-            if(hasAudioPermission()) { discovered.clear(); discoveredContainer.removeAllViews(); hostingRoom=true; WalkieTalkieService.start(this,node); node.startHost(roomName); status.text="Starting channel · IP: "+localIpv4Address()+" · Invite: "+node.currentInviteCode() } else requestAudioPermission()
+            if(hasAudioPermission()) { discovered.clear(); discoveredContainer.removeAllViews(); hostingRoom=true; WalkieTalkieService.start(this,node); node.startHost(roomName); status.text="Starting open channel · nearby phones can join" } else requestAudioPermission()
         }
-        card(connect,"HOW IT WORKS · HOST","সব ফোন একই Wi-Fi বা একটি ফোনের হটস্পটে যুক্ত করুন। একটি ফোন Host হবে। অন্যদের Host-এর IP address ও invite code দিন।")
+        card(connect,"HOW IT WORKS · HOST","সব ফোন একই Wi-Fi বা একটি ফোনের হটস্পটে যুক্ত করুন। একটি ফোন Host হবে। অন্য ফোনে Nearby Channels খুলে চ্যানেলের নাম চাপলেই যুক্ত হবে—IP বা invite code লাগবে না।")
         section(connect,"CHANNEL PRIVACY")
         val channelVisibilitySwitch = Switch(this).apply {
             text = "Public channel · discoverable nearby"
@@ -274,13 +283,13 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, isPublic ->
                 getSharedPreferences("channel_settings", MODE_PRIVATE).edit().putBoolean("public", isPublic).apply()
                 if (node.isHostingRoom()) {
-                    if (isPublic) { discovery.startAdvertising(roomName); status.text = "Public channel · visible to nearby discovery" }
-                    else { discovery.stopAdvertising(); status.text = "Private channel · invite code required" }
-                } else status.text = if (isPublic) "Public mode selected for your next hosted channel" else "Private mode selected for your next hosted channel"
+                    if (isPublic) { discovery.startAdvertising(roomName); status.text = "Public open channel · visible nearby" }
+                    else { discovery.stopAdvertising(); status.text = "Discovery hidden · turn Public on to allow nearby joining" }
+                } else status.text = if (isPublic) "Public open mode selected" else "Nearby discovery hidden"
             }
         }
         connect.addView(channelVisibilitySwitch)
-        card(connect,"HOW IT WORKS · PRIVACY","Public করলে একই স্থানীয় নেটওয়ার্কের Nearby Channels তালিকায় চ্যানেলটি দেখা যাবে। Private করলে স্বয়ংক্রিয় বিজ্ঞাপন বন্ধ থাকবে; IP ও Invite Code দিয়ে সরাসরি যুক্ত হতে হবে।")
+        card(connect,"HOW IT WORKS · PRIVACY","চ্যানেল এখন উন্মুক্ত। একই স্থানীয় Wi-Fi বা হটস্পটে থাকা ফোন Nearby Channels থেকে সরাসরি যুক্ত হতে পারবে।")
 
         section(connect,"DISPLAY NAME PRIVACY")
         val displayNamePublicSwitch = Switch(this).apply {
@@ -297,30 +306,18 @@ class MainActivity : Activity() {
         connect.addView(displayNamePublicSwitch)
         card(connect,"HOW IT WORKS · DISPLAY NAME","এটি শুধু তুমি অন্যের চ্যানেলে JOIN করলে প্রযোজ্য। Public থাকলে তোমার দেওয়া নাম সদস্যরা দেখবে; Private থাকলে তারা “Private member” দেখবে। তুমি অন্যদের যে নিকনেইম দাও, সেগুলো আগের মতো শুধু তোমার ফোনেই থাকবে।")
 
-        addressInput=field("Host phone local IP address")
-        connect.addView(addressInput,LinearLayout.LayoutParams(-1,-2).apply { topMargin=8.toDp() })
         nameInput=field("Your display name","Guest")
         connect.addView(nameInput,LinearLayout.LayoutParams(-1,-2).apply { topMargin=7.toDp() })
-        inviteCodeInput=field("Channel invite code")
-        inviteCodeInput.inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        connect.addView(inviteCodeInput,LinearLayout.LayoutParams(-1,-2).apply { topMargin=7.toDp() })
-        action(connect,"JOIN CHANNEL BY IP",R.drawable.ic_link) {
-            val ip=addressInput.text.toString().trim()
-            if(ip.isBlank()) Toast.makeText(this,"Host-এর IP address লিখুন",Toast.LENGTH_LONG).show() else connectToRoom(ip)
-        }
-        card(connect,"HOW IT WORKS · JOIN","Host-এর IP, নিজের নাম ও invite code লিখে Join চাপুন।")
+        card(connect,"HOW IT WORKS · JOIN","নিচের Nearby Channels তালিকা থেকে একটি উন্মুক্ত চ্যানেলে চাপুন। সংযোগ নিজে থেকেই হবে।")
         action(connect,"FIND NEARBY CHANNELS",R.drawable.ic_search) { discovered.clear(); discoveredContainer.removeAllViews(); discovery.startScanning() }
         discoveredContainer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }; connect.addView(discoveredContainer)
-        card(connect,"TIP","কোনো চ্যানেল না পেলে একই নেটওয়ার্কে আছেন কি না দেখুন। Broadcast বন্ধ থাকলে Host-এর IP দিয়ে যুক্ত হন।")
-        inviteCodeText=TextView(this).apply { textSize=12f; setTextColor(accent); setPadding(12,12,12,12); visibility=android.view.View.GONE
-            background=android.graphics.drawable.GradientDrawable().apply { cornerRadius=12f*resources.displayMetrics.density; setColor(Color.rgb(17,36,46)); setStroke(1,Color.rgb(36,110,110)) }
-            setOnLongClickListener { val code=node.currentInviteCode(); if(code.isNotBlank()) { val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager; cb.setPrimaryClip(android.content.ClipData.newPlainText("Invite code",code)); Toast.makeText(this@MainActivity,"Invite code copied",Toast.LENGTH_SHORT).show(); true } else false }
-        }
-        connect.addView(inviteCodeText,LinearLayout.LayoutParams(-1,-2).apply { topMargin=8.toDp() })
+        card(connect,"TIP","চ্যানেল না দেখালে দুই ফোন একই Wi-Fi/হটস্পটে আছে কি না দেখুন। কিছু ফোনের হটস্পট ডিভাইস-টু-ডিভাইস সংযোগ আটকে দিতে পারে।")
+        inviteCodeText=TextView(this).apply { textSize=12f; setTextColor(accent); visibility=android.view.View.GONE }
+        connect.addView(inviteCodeText)
         pages.addView(connect)
 
         val mesh=page("Mesh relay","Link nearby phones to relay channel audio.")
-        card(mesh,"WHAT IS MESH?","কাছাকাছি ফোন একে অপরের মাধ্যমে ভয়েস ও PTT অনুরোধ পাঠায়। সর্বোচ্চ ৮ relay hop পর্যন্ত যেতে পারে। সব ফোনকে একই reachable local network-এ থাকতে হবে; এটি ইন্টারনেট ছাড়াই কাজ করার জন্য তৈরি।")
+        card(mesh,"WHAT IS MESH?","Mesh relay একটি উন্নত সংযোগ পদ্ধতি। সাধারণ উন্মুক্ত চ্যানেলে যুক্ত হতে Mesh বা invite code প্রয়োজন নেই; Nearby Channels ব্যবহার করুন।")
         meshPeerInput=field("Nearby mesh peer IP address")
         mesh.addView(meshPeerInput)
         action(mesh,"FIND NEARBY MESH PEERS",R.drawable.ic_search) { discoveredMeshPeers.clear(); meshDiscoveredContainer.removeAllViews(); meshDiscovery.startScanning(node.meshNodeId()); meshStatusText.text="Searching nearby mesh peers…" }
@@ -427,7 +424,7 @@ class MainActivity : Activity() {
         val key = "${room.hostAddress}:${room.tcpPort}"
         if (discovered.containsKey(key)) return
         discovered[key] = room
-        val item = actionButton("${room.roomName}  ·  ${room.hostAddress}")
+        val item = actionButton("${room.roomName}  ·  TAP TO JOIN")
         item.setOnClickListener { connectToRoom(room.hostAddress, room.tcpPort) }
         discoveredContainer.addView(item, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
     }
@@ -454,13 +451,7 @@ class MainActivity : Activity() {
         discovery.stopScanning()
         hostingRoom = false
         WalkieTalkieService.start(this, node)
-        val code = inviteCodeInput.text.toString().trim()
-        try {
-            RoomCrypto.fromInviteCode(code)
-        } catch (e: IllegalArgumentException) {
-            Toast.makeText(this, e.message ?: "A valid invite code is required", Toast.LENGTH_LONG).show()
-            return
-        }
+        val code = ""
         val displayNameIsPublic = getSharedPreferences("channel_settings", MODE_PRIVATE).getBoolean("display_name_public", true)
         val networkDisplayName = if (displayNameIsPublic) nameInput.text.toString().trim().ifBlank { "Guest" } else "Private member"
         node.joinHost(ip, port, networkDisplayName, code)
