@@ -37,6 +37,7 @@ internal class MeshOverlayTransport(
 
     fun nodeId(): String = localId
     fun peerCount(): Int = peers.size
+    fun listenPort(): Int = server?.localPort ?: 0
     fun isRunning(): Boolean = running.get()
 
     fun start(inviteCode: String) {
@@ -47,7 +48,7 @@ internal class MeshOverlayTransport(
             try {
                 val listener = ServerSocket(PORT)
                 server = listener
-                onStatus("Mesh relay listening · port $PORT · node $localId")
+                onStatus("Mesh relay listening · port ${listener.localPort} · node $localId")
                 while (running.get()) {
                     val socket = listener.accept()
                     socket.tcpNoDelay = true
@@ -59,15 +60,15 @@ internal class MeshOverlayTransport(
         }
     }
 
-    fun connect(address: String) {
+    fun connect(address: String, port: Int = PORT) {
         val host = address.trim()
         if (!running.get()) return onStatus("Start or join a channel before adding mesh peers")
-        if (host.isBlank()) return onStatus("Enter the peer IP address")
+        if (host.isBlank() || port !in 1..65535) return onStatus("Enter a valid peer IP and port")
         executor.execute {
             try {
                 val socket = Socket()
                 socket.tcpNoDelay = true
-                socket.connect(java.net.InetSocketAddress(host, PORT), 5000)
+                socket.connect(java.net.InetSocketAddress(host, port), 5000)
                 socket.soTimeout = 10_000
                 establish(socket, outbound = true)
             } catch (e: Exception) {
