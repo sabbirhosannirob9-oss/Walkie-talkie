@@ -61,6 +61,8 @@ class LocalVoiceNode(
         private const val MESH_SPEAKER = 5
         private const val MESH_JOIN = 6
         private const val MESH_ROSTER = 7
+        private const val MESH_HEARTBEAT_INTERVAL_MS = 5_000L
+        private const val MESH_MEMBER_TIMEOUT_MS = 20_000L
         const val MAX_ROOM_MEMBERS = 50
     }
 
@@ -128,6 +130,43 @@ class LocalVoiceNode(
     @Volatile private var meshRoster: List<String> = emptyList()
     @Volatile private var meshFloorLeaseUntil = 0L
     private val meshMembers = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val meshMemberLastSeen = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val meshMaintenance = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { task ->
+        Thread(task, "Walkie-Mesh-Maintenance").apply { isDaemon = true }
+    }.also { scheduler ->
+        scheduler.scheduleAtFixedRate({
+            try {
+                if (!running.get() || !ready.get() || !meshAudioEnabled.get()) return@scheduleAtFixedRate
+                if (hosting) {
+                    val now = System.currentTimeMillis()
+                    var changed = false
+                    meshMemberLastSeen.entries.toList().forEach { entry ->
+                        val directPeerStillJoined = peers.any { it.joined && it.meshNodeId == entry.key }
+                        if (!directPeerStillJoined && now - entry.value > MESH_MEMBER_TIMEOUT_MS) {
+                            meshMemberLastSeen.remove(entry.key, entry.value)
+                            val removedName = meshMembers.remove(entry.key)
+                            if (removedName != null) {
+                                if (currentSpeaker == removedName) {
+                                    currentSpeaker = ""
+                                    meshFloorLeaseUntil = 0L
+                                }
+                                changed = true
+                            }
+                        }
+                    }
+                    if (changed) {
+                        broadcastSpeaker()
+                        broadcastMeshRoster()
+                        statusListener("Inactive mesh members removed · ${meshMembers.size + peers.count { it.joined } + 1}/$MAX_ROOM_MEMBERS")
+                    }
+                } else {
+                    sendMeshJoin()
+                }
+            } catch (_: Exception) {
+                // Maintenance must never interrupt audio or room networking.
+            }
+        }, MESH_HEARTBEAT_INTERVAL_MS, MESH_HEARTBEAT_INTERVAL_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
 
     fun isReady(): Boolean = ready.get()
     fun isHostingRoom(): Boolean = hosting
@@ -492,8 +531,9 @@ class LocalVoiceNode(
                         }
                         candidate
                     }
-                    meshMembers[originId] = assigned
-                    broadcastMeshRoster()
+                    val previous = meshMembers.put(originId, assigned)
+                    meshMemberLastSeen[originId] = System.currentTimeMillis()
+                    if (previous != assigned) broadcastMeshRoster()
                 }
                 MESH_FLOOR_REQUEST -> {
                     if (!hosting || !meshAudioEnabled.get()) return
@@ -824,6 +864,7 @@ class LocalVoiceNode(
                         }
                         peer.name = candidate
                         meshMembers[meshNodeId] = candidate
+                        meshMemberLastSeen.remove(meshNodeId)
                         peer.joined = true
                         peers.add(peer)
                         synchronized(floorLock) {
@@ -1158,6 +1199,7 @@ class LocalVoiceNode(
         meshAudioEnabled.set(false)
         meshOnly = false
         meshMembers.clear()
+        meshMemberLastSeen.clear()
         meshRoster = emptyList()
         meshFloorLeaseUntil = 0L
         roomCrypto = null
