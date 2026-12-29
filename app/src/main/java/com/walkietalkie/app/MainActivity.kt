@@ -150,6 +150,16 @@ class MainActivity : Activity() {
             setPadding(16, 16, 16, 16)
             setBackgroundColor(panel)
         }
+        status.setTextIsSelectable(true)
+        status.setOnLongClickListener {
+            val code = node.currentInviteCode()
+            if (code.isNotBlank()) {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Channel invite code", code))
+                Toast.makeText(this, "Invite code copied", Toast.LENGTH_SHORT).show()
+                true
+            } else false
+        }
         root.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 28 })
 
         root.addView(sectionTitle("CHANNEL MEMBERS"))
