@@ -47,6 +47,27 @@ class RoomCryptoTest {
         val sharedReceiver = receiver.sessionFor(ByteArray(32) { 7 })
         val valid = sharedSession.encrypt(byteArrayOf(4, 5, 6), 17)
         assertArrayEquals(byteArrayOf(4, 5, 6), sharedReceiver.decrypt(valid, 17))
+
+        val tamperSender = sender.sessionFor(ByteArray(32) { 9 })
+        val tamperReceiver = receiver.sessionFor(ByteArray(32) { 9 })
+        val tampered = tamperSender.encrypt(byteArrayOf(7, 8, 9), 17).also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
+        try {
+            tamperReceiver.decrypt(tampered, 17)
+            throw AssertionError("Modified ciphertext should be rejected")
+        } catch (_: javax.crypto.AEADBadTagException) {
+            // Expected authenticated-encryption failure.
+        }
+
+        val typeSender = sender.sessionFor(ByteArray(32) { 11 })
+        val typeReceiver = receiver.sessionFor(ByteArray(32) { 11 })
+        val typed = typeSender.encrypt(byteArrayOf(1), 17)
+        try {
+            typeReceiver.decrypt(typed, 18)
+            throw AssertionError("Changing the packet type should invalidate authentication")
+        } catch (_: javax.crypto.AEADBadTagException) {
+            // Expected AAD mismatch.
+        }
+
         try {
             sharedReceiver.decrypt(valid, 17)
             throw AssertionError("Replayed nonce should be rejected")
