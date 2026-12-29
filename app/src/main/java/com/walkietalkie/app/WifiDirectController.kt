@@ -12,6 +12,7 @@ import android.net.wifi.p2p.WifiP2pInfo
 import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
 import android.os.Looper
+import android.location.LocationManager
 
 /**
  * Wi-Fi Direct peer discovery and connection lifecycle.
@@ -72,6 +73,7 @@ class WifiDirectController(
         val m = manager ?: return onStatus("This phone does not provide Wi-Fi Direct")
         val ch = channel ?: return onStatus("Wi-Fi Direct is not initialized")
         if (!hasPermission()) return onStatus("Allow Nearby devices / Location permission for Wi-Fi Direct")
+        if (Build.VERSION.SDK_INT < 33 && !isLocationEnabled()) return onStatus("Turn on Location services to discover nearby Wi-Fi Direct devices")
         m.discoverPeers(ch, actionListener("Searching for nearby Wi-Fi Direct devices"))
     }
 
@@ -117,6 +119,15 @@ class WifiDirectController(
     private fun actionListener(successMessage: String) = object : WifiP2pManager.ActionListener {
         override fun onSuccess() { onStatus(successMessage) }
         override fun onFailure(reason: Int) { onStatus("Wi-Fi Direct failed (code $reason)") }
+    }
+
+    private fun isLocationEnabled(): Boolean {
+        val location = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
+        return try {
+            if (Build.VERSION.SDK_INT >= 28) location.isLocationEnabled
+            else location.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+                location.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+        } catch (_: Exception) { false }
     }
 
     private fun hasPermission(): Boolean {
