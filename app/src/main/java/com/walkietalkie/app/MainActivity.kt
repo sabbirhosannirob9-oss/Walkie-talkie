@@ -562,12 +562,24 @@ class MainActivity : Activity() {
 
     private fun actionButton(value: String, iconRes: Int? = null) = Button(this).apply {
         text = value
-        iconRes?.let { setCompoundDrawablesWithIntrinsicBounds(it, 0, 0, 0); compoundDrawablePadding = 12 }
+        iconRes?.let {
+            setCompoundDrawablesWithIntrinsicBounds(it, 0, 0, 0)
+            compoundDrawablePadding = 14
+        }
         isAllCaps = false
         textSize = 13f
-        setTextColor(Color.WHITE)
-        setBackgroundColor(panel)
-        minHeight = 50
+        letterSpacing = 0.015f
+        gravity = Gravity.CENTER_VERTICAL
+        setTextColor(Color.rgb(235, 244, 250))
+        minHeight = 58
+        elevation = 0f
+        background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = 16f * resources.displayMetrics.density
+            setColor(Color.rgb(22, 34, 51))
+            setStroke((1f * resources.displayMetrics.density).toInt().coerceAtLeast(1), Color.rgb(37, 58, 76))
+        }
+        setPadding(18, 10, 18, 10)
     }
 
     private fun hasWifiDirectPermission(): Boolean {
