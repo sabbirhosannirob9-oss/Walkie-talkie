@@ -44,7 +44,7 @@ class LocalVoiceNode(
     private val running = AtomicBoolean(false)
     private val ready = AtomicBoolean(false)
     private val talking = AtomicBoolean(false)
-    @Volatile private var playback = PcmJitterPlayer()
+    @Volatile private var playback: PcmJitterPlayer? = null
     private val floorLock = Any()
     @Volatile private var server: ServerSocket? = null
     @Volatile private var client: Peer? = null
@@ -217,7 +217,7 @@ class LocalVoiceNode(
                 (((bytes[i * 2 + 1].toInt() shl 8) or
                     (bytes[i * 2].toInt() and 0xff))).toShort()
             }
-            playback.offer(samples)
+            playback?.offer(samples)
             onVoice(samples)
             relayAudio(null, bytes)
         } else {
@@ -426,7 +426,8 @@ class LocalVoiceNode(
         try { client?.socket?.close() } catch (_: Exception) {}
         try { recorder?.stop() } catch (_: Exception) {}
         try { recorder?.release() } catch (_: Exception) {}
-        playback.close()
+        playback?.close()
+        playback = null
         recorder = null
         server = null
         client = null
