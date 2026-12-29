@@ -1,0 +1,14 @@
+<resources>
+    <style name="Theme.WalkieTalkie" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#48E6D0</item>
+        <item name="android:statusBarColor">#08111F</item>
+        <item name="android:navigationBarColor">#08111F</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowSplashScreenBackground">#08111F</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_walkie_launcher</item>
+        <item name="android:windowSplashScreenAnimationDuration">450</item>
+        <item name="android:postSplashScreenTheme">@style/Theme.WalkieTalkie</item>
+    </style>
+</resources>
