@@ -9,6 +9,7 @@ Native Kotlin Android app for internet-free voice communication over a reachable
 - Host-authoritative member roster and room name handshake.
 - Hold-to-talk floor control: the host grants the speaking turn to one participant at a time.
 - Host relays accepted voice frames to connected room members.
+- Bounded PCM playback queue separates socket receive work from audio output writes.
 - Configured room admission cap: 50 devices including host. This is not a measured performance guarantee.
 
 ## Quick test
@@ -21,7 +22,7 @@ Native Kotlin Android app for internet-free voice communication over a reachable
 ## Important limitations
 - This is a host-and-spoke local network, not a mesh network.
 - UDP discovery depends on hotspot/router broadcast behavior and may not work when client isolation is enabled.
-- The current voice transport is raw 16 kHz mono PCM over TCP. It needs Opus compression, jitter buffering and real-device audio tuning.
+- The current voice transport is raw 16 kHz mono PCM over TCP. A small bounded playback queue now limits latency buildup, but Opus compression, adaptive jitter handling and real-device audio tuning are still needed.
 - Floor control is a basic first-come grant. There is no queue, priority, private calling, encryption or pairing yet.
 - The 50-member cap only limits admission in code. Reliable voice for 50 phones has not been tested.
 - All participants must use compatible versions of this app because the room protocol is versioned by app release, not negotiated dynamically.
