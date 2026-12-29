@@ -44,7 +44,7 @@ internal class RoomCrypto private constructor(private val key: ByteArray) {
         require(packet.size >= NONCE_BYTES + TAG_BYTES) { "Encrypted audio frame is too short" }
         val nonce = packet.copyOfRange(0, NONCE_BYTES)
         val prefix = nonce.copyOfRange(0, PREFIX_BYTES)
-        val counter = ByteBuffer.wrap(nonce, PREFIX_BYTES, COUNTER_BYTES).long
+        val counter = ByteBuffer.wrap(nonce).getLong(PREFIX_BYTES)
         require(counter > lastReceivedCounter) { "Repeated or out-of-order encrypted audio frame" }
         val expectedPrefix = remotePrefix
         require(expectedPrefix == null || MessageDigest.isEqual(expectedPrefix, prefix)) { "Unexpected audio session nonce prefix" }
