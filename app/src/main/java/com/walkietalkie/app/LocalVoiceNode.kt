@@ -267,7 +267,7 @@ class LocalVoiceNode(
                                 (((bytes[i * 2 + 1].toInt() shl 8) or
                                     (bytes[i * 2].toInt() and 0xff))).toShort()
                             }
-                            playback.offer(samples)
+                            playback?.offer(samples)
                             onVoice(samples)
                         }
                     }
