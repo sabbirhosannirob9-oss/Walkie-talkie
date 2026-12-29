@@ -5,8 +5,10 @@ import java.io.DataOutputStream
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -88,7 +90,8 @@ internal class MeshOverlayTransport(
             payload = payload
         )
         val encoded = packet.encode()
-        peers.values.forEach { send(it, encoded) }
+        val control = payload[0].toInt() and 0xff != 1
+        peers.values.forEach { enqueue(it, encoded, control) }
     }
 
     fun stop() {
@@ -175,6 +178,7 @@ internal class MeshOverlayTransport(
             return
         }
         peers[peer.id] = peer
+        executor.execute { writeLoop(peer) }
         onStatus("Mesh peer connected · ${peers.size} linked")
     }
 
@@ -195,7 +199,8 @@ internal class MeshOverlayTransport(
                     if (firstDelivery && packet.originId != localId) onMessage(packet.payload, packet.originId)
                     if (forward) {
                         val next = packet.forwarded()?.encode() ?: continue
-                        peers.values.filter { it.id != peer.id }.forEach { send(it, next) }
+                        val control = packet.payload.firstOrNull()?.toInt()?.and(0xff) != 1
+                        peers.values.filter { it.id != peer.id }.forEach { enqueue(it, next, control) }
                     }
                 }
             }
@@ -209,24 +214,44 @@ internal class MeshOverlayTransport(
         }
     }
 
-    private fun send(peer: Peer, plainPacket: ByteArray) {
+    private fun enqueue(peer: Peer, plainPacket: ByteArray, control: Boolean) {
+        val frame = QueuedFrame(plainPacket, control)
+        if (peer.outbound.offer(frame)) return
+        val oldestAudio = peer.outbound.firstOrNull { !it.control }
+        if (oldestAudio != null) {
+            peer.outbound.remove(oldestAudio)
+        } else if (control) {
+            peer.outbound.poll()
+        } else {
+            return
+        }
+        peer.outbound.offer(frame)
+    }
+
+    private fun writeLoop(peer: Peer) {
         try {
-            val encrypted = peer.crypto.encrypt(plainPacket, ENCRYPTED_MESH_PACKET)
-            synchronized(peer.output) {
-                peer.output.writeInt(encrypted.size)
-                peer.output.write(encrypted)
-                peer.output.flush()
+            while (running.get() && !peer.socket.isClosed) {
+                val frame = peer.outbound.poll(500, TimeUnit.MILLISECONDS) ?: continue
+                val encrypted = peer.crypto.encrypt(frame.packet, ENCRYPTED_MESH_PACKET)
+                synchronized(peer.output) {
+                    peer.output.writeInt(encrypted.size)
+                    peer.output.write(encrypted)
+                    peer.output.flush()
+                }
             }
         } catch (_: Exception) {
             if (peers.remove(peer.id, peer)) {
                 router.removeNeighbor(peer.id)
                 peer.close()
+                if (running.get()) onStatus("Mesh peer disconnected · ${peers.size} linked")
             }
         }
     }
 
     private fun newNodeId(): String = ByteArray(8).also(SecureRandom()::nextBytes)
         .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    private data class QueuedFrame(val packet: ByteArray, val control: Boolean)
 
     private class Peer(
         val id: String,
@@ -236,6 +261,7 @@ internal class MeshOverlayTransport(
         val crypto: RoomCrypto,
         val outbound: Boolean
     ) {
+        val outbound = ArrayBlockingQueue<QueuedFrame>(24)
         fun close() { try { socket.close() } catch (_: Exception) {} }
     }
 }
