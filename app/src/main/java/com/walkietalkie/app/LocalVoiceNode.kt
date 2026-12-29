@@ -29,7 +29,7 @@ class LocalVoiceNode(
 ) {
     companion object {
         private const val PORT = 47890
-        private const val PROTOCOL_VERSION = 3
+        private const val PROTOCOL_VERSION = 4
         private const val AUTH_CHALLENGE = 20
         private const val AUTH_OK = 21
         private const val ENCRYPTED_CONTROL = 22
