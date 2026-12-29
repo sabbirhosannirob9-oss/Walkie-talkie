@@ -49,6 +49,8 @@ class MainActivity : Activity() {
     private lateinit var chatMessages: LinearLayout
     private lateinit var chatStatus: TextView
     private lateinit var chatInput: EditText
+    private lateinit var replyPreview: LinearLayout
+    private var replyingTo: ChatTransport.Message? = null
     private var voiceRecorder: MediaRecorder? = null
     private var voiceFile: File? = null
     private val discoveredMeshPeers = LinkedHashMap<String, MeshPeerDiscovery.DiscoveredPeer>()
@@ -352,12 +354,14 @@ class MainActivity : Activity() {
         chat.addView(chatStatus)
         chatMessages=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         chat.addView(chatMessages)
+        replyPreview=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=android.view.Gravity.CENTER_VERTICAL; visibility=android.view.View.GONE; setPadding(10,7,10,7); setBackgroundColor(Color.rgb(31,48,64)) }
+        chat.addView(replyPreview)
         chatInput=field("Write a message…")
         chat.addView(chatInput,LinearLayout.LayoutParams(-1,-2).apply { topMargin=8.toDp() })
         action(chat,"SEND MESSAGE",R.drawable.ic_link) {
             val value=chatInput.text.toString().trim()
             if(value.isNotEmpty()) {
-                if(chatTransport.send(ChatTransport.TEXT,"",value.toByteArray(Charsets.UTF_8))) chatInput.setText("")
+                if(chatTransport.send(ChatTransport.TEXT,"",value.toByteArray(Charsets.UTF_8),replyingTo)) { chatInput.setText(""); clearReplyTarget() }
                 else Toast.makeText(this,"Chat is not connected yet",Toast.LENGTH_SHORT).show()
             }
         }
@@ -407,6 +411,9 @@ class MainActivity : Activity() {
         if (!::chatMessages.isInitialized) return
         val row=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(12,9,12,9); background=android.graphics.drawable.GradientDrawable().apply { cornerRadius=12f*resources.displayMetrics.density; setColor(Color.rgb(20,34,49)) } }
         row.addView(TextView(this).apply { text=message.sender; textSize=11f; setTextColor(accent); typeface=Typeface.DEFAULT_BOLD })
+        if(message.replyToSender.isNotBlank()) {
+            row.addView(TextView(this).apply { text="↪ ${message.replyToSender}  ·  ${message.replyToText}"; textSize=12f; setTextColor(Color.LTGRAY); setPadding(8,6,8,6); setBackgroundColor(Color.rgb(38,52,67)) })
+        }
         if(message.kind==ChatTransport.TEXT) {
             row.addView(TextView(this).apply { text=String(message.payload,Charsets.UTF_8); textSize=14f; setTextColor(Color.WHITE) })
         } else {
@@ -430,7 +437,40 @@ class MainActivity : Activity() {
                 row.addView(play)
             }
         }
+        var downX=0f
+        row.setOnTouchListener { view, event ->
+            when(event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { downX=event.x; false }
+                android.view.MotionEvent.ACTION_UP -> {
+                    val delta=event.x-downX
+                    if(kotlin.math.abs(delta)>72.toDp()) { setReplyTarget(message); true } else false
+                }
+                else -> false
+            }
+        }
         chatMessages.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=5.toDp() })
+    }
+
+    private fun setReplyTarget(message: ChatTransport.Message) {
+        replyingTo = message
+        replyPreview.removeAllViews()
+        replyPreview.addView(LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            addView(TextView(this@MainActivity).apply { text="Replying to ${message.sender}"; textSize=12f; setTextColor(accent); typeface=Typeface.DEFAULT_BOLD })
+            addView(TextView(this@MainActivity).apply {
+                text=when(message.kind) { ChatTransport.TEXT -> String(message.payload,Charsets.UTF_8).take(90); ChatTransport.IMAGE -> "Photo"; ChatTransport.VOICE -> "Voice note"; else -> "Message" }
+                textSize=13f; setTextColor(Color.WHITE); maxLines=1
+            })
+        },LinearLayout.LayoutParams(0,-2,1f))
+        val cancel=TextView(this).apply { text="✕"; textSize=20f; setTextColor(Color.WHITE); setPadding(12,4,8,4); setOnClickListener { clearReplyTarget() } }
+        replyPreview.addView(cancel)
+        replyPreview.visibility=android.view.View.VISIBLE
+        chatInput.requestFocus()
+    }
+
+    private fun clearReplyTarget() {
+        replyingTo=null
+        if(::replyPreview.isInitialized) replyPreview.visibility=android.view.View.GONE
     }
 
     private fun toggleVoiceRecording() {
@@ -448,7 +488,7 @@ class MainActivity : Activity() {
                 voiceRecorder?.stop(); voiceRecorder?.release()
                 val file=voiceFile; voiceRecorder=null; voiceFile=null
                 if(file!=null && file.exists() && file.length() in 1..ChatTransport.MAX_PAYLOAD.toLong()) {
-                    val sent=chatTransport.send(ChatTransport.VOICE,file.name,file.readBytes())
+                    val sent=chatTransport.send(ChatTransport.VOICE,file.name,file.readBytes(),replyingTo).also { if(it) clearReplyTarget() }
                     Toast.makeText(this,if(sent) "Voice note sent" else "Chat is not connected",Toast.LENGTH_SHORT).show()
                 } else Toast.makeText(this,"Voice note too large or empty",Toast.LENGTH_SHORT).show()
             } catch (_:Exception) { try { voiceRecorder?.release() } catch (_:Exception) {}; voiceRecorder=null; voiceFile=null; Toast.makeText(this,"Could not send voice note",Toast.LENGTH_SHORT).show() }
@@ -463,7 +503,7 @@ class MainActivity : Activity() {
             try {
                 val bytes=contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return
                 if(bytes.size>ChatTransport.MAX_PAYLOAD) { Toast.makeText(this,"Photo exceeds 4 MB",Toast.LENGTH_LONG).show(); return }
-                val sent=chatTransport.send(ChatTransport.IMAGE,"photo.jpg",bytes)
+                val sent=chatTransport.send(ChatTransport.IMAGE,"photo.jpg",bytes,replyingTo).also { if(it) clearReplyTarget() }
                 Toast.makeText(this,if(sent) "Photo sent" else "Chat is not connected",Toast.LENGTH_SHORT).show()
             } catch (_:Exception) { Toast.makeText(this,"Photo could not be read",Toast.LENGTH_SHORT).show() }
         }
