@@ -46,6 +46,8 @@ class MainActivity : Activity() {
     private val roomName = "OPEN CHANNEL"
     private var hostingRoom = false
     private val discovered = LinkedHashMap<String, LanDiscovery.DiscoveredRoom>()
+    private val memberNicknames = LinkedHashMap<String, String>()
+    private val nicknamePrefs by lazy { getSharedPreferences("member_nicknames", MODE_PRIVATE) }
     private var expandedHowCard: android.view.View? = null
     private var expandedHowBody: android.view.View? = null
 
@@ -61,6 +63,7 @@ class MainActivity : Activity() {
             onStatus = { message -> runOnUiThread { if (::meshStatusText.isInitialized) meshStatusText.text = message } }
         )
         hostingRoom = node.isHostingRoom()
+        nicknamePrefs.all.forEach { (key, value) -> if (value is String) memberNicknames[key] = value }
         wifiDirect = WifiDirectController(
             this,
             onPeers = { peers -> runOnUiThread { showWifiDirectPeers(peers) } },
@@ -89,7 +92,7 @@ class MainActivity : Activity() {
     private fun bindNodeCallbacks() {
         node.updateCallbacks(
             onStatus = { message ->
-                if (message.startsWith("Hosting ")) discovery.startAdvertising(roomName)
+                if (message.startsWith("Hosting ")) { if (getSharedPreferences("channel_settings", MODE_PRIVATE).getBoolean("public", true)) discovery.startAdvertising(roomName) else discovery.stopAdvertising() }
                 if (node.isReady()) meshDiscovery.startAdvertising(node.meshNodeId())
                 runOnUiThread {
                     status.text = message
@@ -108,13 +111,18 @@ class MainActivity : Activity() {
             onRoomUpdate = { names, speaker ->
                 runOnUiThread {
                     if (names.isNotEmpty()) {
-                        rosterText.text = names.joinToString("   •   ")
+                        rosterText.text = names.joinToString("   •   ") { displayMemberName(it) }
                         memberActions.removeAllViews()
                         names.filter { it != "Host" && (hostingRoom || it != nameInput.text.toString().trim()) }
                             .forEach { member ->
-                                val call = actionButton("PRIVATE CALL  ·  $member", R.drawable.ic_call)
+                                val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                                val edit = actionButton("EDIT NICKNAME · ${displayMemberName(member)}")
+                                edit.setOnClickListener { editMemberNickname(member) }
+                                row.addView(edit, LinearLayout.LayoutParams(0, -2, 1f))
+                                val call = actionButton("CALL", R.drawable.ic_call)
                                 call.setOnClickListener { node.requestPrivateCall(member) }
-                                memberActions.addView(call)
+                                row.addView(call, LinearLayout.LayoutParams(104.toDp(), -2).apply { leftMargin = 6.toDp() })
+                                memberActions.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 5.toDp() })
                             }
                     } else if (!node.isReady()) {
                         rosterText.text = "No members connected"
@@ -256,6 +264,24 @@ class MainActivity : Activity() {
             if(hasAudioPermission()) { discovered.clear(); discoveredContainer.removeAllViews(); hostingRoom=true; WalkieTalkieService.start(this,node); node.startHost(roomName); status.text="Starting channel · IP: "+localIpv4Address()+" · Invite: "+node.currentInviteCode() } else requestAudioPermission()
         }
         card(connect,"HOW IT WORKS · HOST","সব ফোন একই Wi-Fi বা একটি ফোনের হটস্পটে যুক্ত করুন। একটি ফোন Host হবে। অন্যদের Host-এর IP address ও invite code দিন।")
+        section(connect,"CHANNEL PRIVACY")
+        val channelVisibilitySwitch = Switch(this).apply {
+            text = "Public channel · discoverable nearby"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            isChecked = getSharedPreferences("channel_settings", MODE_PRIVATE).getBoolean("public", true)
+            setPadding(3, 10, 3, 10)
+            setOnCheckedChangeListener { _, isPublic ->
+                getSharedPreferences("channel_settings", MODE_PRIVATE).edit().putBoolean("public", isPublic).apply()
+                if (node.isHostingRoom()) {
+                    if (isPublic) { discovery.startAdvertising(roomName); status.text = "Public channel · visible to nearby discovery" }
+                    else { discovery.stopAdvertising(); status.text = "Private channel · invite code required" }
+                } else status.text = if (isPublic) "Public mode selected for your next hosted channel" else "Private mode selected for your next hosted channel"
+            }
+        }
+        connect.addView(channelVisibilitySwitch)
+        card(connect,"HOW IT WORKS · PRIVACY","Public করলে একই স্থানীয় নেটওয়ার্কের Nearby Channels তালিকায় চ্যানেলটি দেখা যাবে। Private করলে স্বয়ংক্রিয় বিজ্ঞাপন বন্ধ থাকবে; IP ও Invite Code দিয়ে সরাসরি যুক্ত হতে হবে।")
+
         addressInput=field("Host phone local IP address")
         connect.addView(addressInput,LinearLayout.LayoutParams(-1,-2).apply { topMargin=8.toDp() })
         nameInput=field("Your display name","Guest")
@@ -333,6 +359,35 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
+
+    private fun displayMemberName(original: String): String =
+        memberNicknames[original]?.takeIf { it.isNotBlank() } ?: original
+
+    private fun editMemberNickname(original: String) {
+        val input = EditText(this).apply {
+            setSingleLine(true)
+            hint = "এই সদস্যের জন্য নিকনেইম"
+            setText(memberNicknames[original].orEmpty())
+            setSelection(text.length)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("নিকনেইম পরিবর্তন")
+            .setMessage("এই নামটি শুধু তোমার ফোনে দেখা যাবে।")
+            .setView(input)
+            .setPositiveButton("SAVE") { _, _ ->
+                val value = input.text.toString().trim().take(24)
+                if (value.isBlank()) memberNicknames.remove(original) else memberNicknames[original] = value
+                nicknamePrefs.edit().putString(original, value).apply()
+                Toast.makeText(this, "Nickname saved on this phone", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("REMOVE") { _, _ ->
+                memberNicknames.remove(original)
+                nicknamePrefs.edit().remove(original).apply()
+                Toast.makeText(this, "Nickname removed", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("CANCEL", null)
+            .show()
+    }
     private fun Int.toDp(): Int = (this * resources.displayMetrics.density).toInt()
 
     private fun showWifiDirectPeers(peers: List<WifiP2pDevice>) {
