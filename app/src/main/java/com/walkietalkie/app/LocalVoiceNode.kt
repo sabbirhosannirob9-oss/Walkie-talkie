@@ -16,10 +16,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Host-and-spoke LAN voice room.
- * The host is the authority for room membership and push-to-talk floor ownership.
- * This is not mesh routing and the 50-device setting is a configured cap, not a
- * measured guarantee of voice quality at that scale.
+ * Local voice room with host-authoritative PTT and an optional encrypted multi-hop overlay.
+ * The host remains the floor authority; mesh-only members request turns through relayed control.
+ * The 50-device setting is a configured cap, not a measured voice-quality guarantee.
  */
 class LocalVoiceNode(
     onStatus: (String) -> Unit = {},
@@ -234,7 +233,7 @@ class LocalVoiceNode(
                     val socket = socketServer.accept()
                     socket.tcpNoDelay = true
                     socket.soTimeout = 10_000
-                    if (meshMembers.size >= MAX_ROOM_MEMBERS - 1) {
+                    if (peers.size >= MAX_ROOM_MEMBERS - 1) {
                         try {
                             val out = DataOutputStream(socket.getOutputStream())
                             out.writeInt(REJECT)
@@ -1069,21 +1068,29 @@ class LocalVoiceNode(
             publishRoom()
             statusListener("${peer.name} left · ${peers.size + 1}/$MAX_ROOM_MEMBERS")
         } else if (running.get() && !hosting && client == null) {
-            ready.set(false)
-            clientHasFloor = false
-            privateCallActive = false
-            privateCaller = ""
-            privateTarget = ""
-            pendingCaller = ""
-            stopPrivateAudio()
-            privateCallListener("ended", "")
-            roomListener(emptyList(), "")
-            if (lastHostIp.isNotBlank() && reconnecting.compareAndSet(false, true)) {
-                statusListener("Connection lost · trying to reconnect")
-                executor.execute { reconnectClient() }
-            } else if (lastHostIp.isBlank()) {
-                running.set(false)
-                statusListener("Disconnected from host")
+            if (meshAudioEnabled.get() && meshTransport.peerCount() > 0) {
+                meshOnly = true
+                ready.set(true)
+                clientHasFloor = false
+                statusListener("Host link lost · continuing through mesh relay")
+                roomListener(meshRoster, currentSpeaker)
+            } else {
+                ready.set(false)
+                clientHasFloor = false
+                privateCallActive = false
+                privateCaller = ""
+                privateTarget = ""
+                pendingCaller = ""
+                stopPrivateAudio()
+                privateCallListener("ended", "")
+                roomListener(emptyList(), "")
+                if (lastHostIp.isNotBlank() && reconnecting.compareAndSet(false, true)) {
+                    statusListener("Connection lost · trying to reconnect")
+                    executor.execute { reconnectClient() }
+                } else if (lastHostIp.isBlank()) {
+                    running.set(false)
+                    statusListener("Disconnected from host")
+                }
             }
         }
     }
