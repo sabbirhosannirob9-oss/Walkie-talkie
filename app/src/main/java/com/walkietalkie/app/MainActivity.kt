@@ -404,7 +404,17 @@ class MainActivity : Activity() {
             val fallback=if(message.kind==ChatTransport.IMAGE) "photo.jpg" else "voice.m4a"
             val file=File(cacheDir,"chat_"+message.receivedAt+"_"+message.fileName.ifBlank { fallback })
             try { file.writeBytes(message.payload) } catch (_:Exception) {}
-            row.addView(TextView(this).apply { text=if(message.kind==ChatTransport.IMAGE) "Photo received · "+file.name else "Voice note received"; textSize=13f; setTextColor(Color.WHITE) })
+            if(message.kind==ChatTransport.IMAGE) {
+                val preview=ImageView(this).apply {
+                    adjustViewBounds=true
+                    scaleType=ImageView.ScaleType.FIT_CENTER
+                    try { setImageBitmap(android.graphics.BitmapFactory.decodeByteArray(message.payload,0,message.payload.size)) } catch (_:Exception) {}
+                    contentDescription="Photo from "+message.sender
+                }
+                row.addView(preview,LinearLayout.LayoutParams(-1,190.toDp()))
+            } else {
+                row.addView(TextView(this).apply { text="Voice note received"; textSize=13f; setTextColor(Color.WHITE) })
+            }
             if(message.kind==ChatTransport.VOICE) {
                 val play=actionButton("PLAY VOICE NOTE")
                 play.setOnClickListener { try { MediaPlayer().apply { setDataSource(file.absolutePath); setOnPreparedListener { it.start() }; setOnCompletionListener { it.release() }; prepareAsync() } } catch (_:Exception) { Toast.makeText(this@MainActivity,"Cannot play voice note",Toast.LENGTH_SHORT).show() } }
