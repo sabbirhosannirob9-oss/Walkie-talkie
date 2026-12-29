@@ -74,16 +74,20 @@ internal class RoomCrypto private constructor(private val key: ByteArray) {
         private const val TAG_BYTES = 16
         private val random = SecureRandom()
 
-        fun createHost(): Pair<RoomCrypto, String> {
-            val raw = ByteArray(16).also(random::nextBytes)
-            val code = raw.joinToString("") { "%02X".format(it.toInt() and 0xff) }
-            return RoomCrypto(MessageDigest.getInstance("SHA-256").digest(raw)) to code
+        // Public open-channel key: pairing is intentionally not secret or invite-code gated.
+        const val OPEN_CHANNEL_CODE = "57414C4B49454F50454E4348414E4E454C"
+
+        fun openChannel(): RoomCrypto {
+            val raw = OPEN_CHANNEL_CODE.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            return RoomCrypto(MessageDigest.getInstance("SHA-256").digest(raw))
         }
+
+        fun createHost(): Pair<RoomCrypto, String> = openChannel() to OPEN_CHANNEL_CODE
 
         fun fromInviteCode(value: String): RoomCrypto {
             val normalized = value.replace("-", "").replace(" ", "").trim()
             require(normalized.matches(Regex("(?i)^[0-9a-f]{32}$"))) {
-                "Enter the 32-character channel invite code"
+                "Enter a 32-character hexadecimal code"
             }
             val raw = ByteArray(16) { index ->
                 normalized.substring(index * 2, index * 2 + 2).toInt(16).toByte()
