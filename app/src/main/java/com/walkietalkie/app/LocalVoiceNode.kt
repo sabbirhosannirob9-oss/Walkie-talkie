@@ -20,10 +20,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * measured guarantee of voice quality at that scale.
  */
 class LocalVoiceNode(
-    private val onStatus: (String) -> Unit,
-    private val onVoice: (ShortArray) -> Unit,
-    private val onRoomUpdate: (List<String>, String) -> Unit,
-    private val onPrivateCallEvent: (String, String) -> Unit = { _, _ -> }
+    onStatus: (String) -> Unit = {},
+    onVoice: (ShortArray) -> Unit = {},
+    onRoomUpdate: (List<String>, String) -> Unit = { _, _ -> },
+    onPrivateCallEvent: (String, String) -> Unit = { _, _ -> }
 ) {
     companion object {
         private const val PORT = 47890
@@ -47,6 +47,28 @@ class LocalVoiceNode(
         private const val PRIVATE_END = 16
         private const val PRIVATE_AUDIO = 17
         const val MAX_ROOM_MEMBERS = 50
+    }
+
+    @Volatile private var statusListener: (String) -> Unit = onStatus
+    @Volatile private var voiceListener: (ShortArray) -> Unit = onVoice
+    @Volatile private var roomListener: (List<String>, String) -> Unit = onRoomUpdate
+    @Volatile private var privateCallListener: (String, String) -> Unit = onPrivateCallEvent
+
+    fun updateCallbacks(
+        onStatus: (String) -> Unit,
+        onVoice: (ShortArray) -> Unit,
+        onRoomUpdate: (List<String>, String) -> Unit,
+        onPrivateCallEvent: (String, String) -> Unit
+    ) {
+        statusListener = onStatus
+        voiceListener = onVoice
+        roomListener = onRoomUpdate
+        privateCallListener = onPrivateCallEvent
+        if (ready.get()) {
+            statusListener("Connected · $roomName")
+            roomListener(if (hosting) listOf("Host") + peers.filter { it.joined }.map { it.name }
+                else emptyList(), currentSpeaker)
+        }
     }
 
     private val executor = Executors.newCachedThreadPool()
@@ -84,7 +106,7 @@ class LocalVoiceNode(
         if (hosting) {
             val target = peers.firstOrNull { it.joined && it.name == memberName }
             if (target == null) {
-                onPrivateCallEvent("error", "Member is no longer connected")
+                privateCallListener("error", "Member is no longer connected")
                 return
             }
             privateCaller = "Host"
@@ -141,7 +163,7 @@ class LocalVoiceNode(
                 server = socketServer
                 ready.set(true)
                 publishRoom()
-                onStatus("Hosting $roomName · port $PORT")
+                statusListener("Hosting $roomName · port $PORT")
                 while (running.get()) {
                     val socket = socketServer.accept()
                     socket.tcpNoDelay = true
@@ -375,7 +397,7 @@ class LocalVoiceNode(
                     (bytes[i * 2].toInt() and 0xff))).toShort()
             }
             playback?.offer(samples)
-            onVoice(samples)
+            voiceListener(samples)
             relayAudio(null, bytes)
         } else {
             val peer = client ?: return
@@ -546,7 +568,7 @@ class LocalVoiceNode(
                         val count = peer.input.readInt().coerceIn(1, MAX_ROOM_MEMBERS)
                         val names = (0 until count).map { peer.input.readUTF() }
                         val speaker = peer.input.readUTF()
-                        onRoomUpdate(names, speaker)
+                        roomListener(names, speaker)
                     }
                     SPEAKER -> {
                         if (isHost) continue
