@@ -18,7 +18,7 @@
 | 6 | Opus voice compression, bounded playback queue, echo/noise processing and audio tuning | 16 kHz mono Opus VOIP codec, per-peer negotiation and PCM fallback wired for room/private audio; exact 40 ms capture framing and protocol version check added; codec unit/CI/device quality tests pending |
 | 7 | Wi-Fi Direct discovery and peer connections | Initial controller/UI added: create group, discover peers, connect selected peer and route TCP voice through group owner; Android 6–12 discovery now checks that Location services are enabled; CI and multi-device verification pending |
 | 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Planned |
-| 9 | Pairing, identity, encrypted sessions and replay protection | Planned |
+| 9 | Pairing, identity, encrypted sessions and replay protection | 128-bit invite-code challenge-response and per-connection AES-GCM voice-payload protection added; control-plane encryption, stronger identity and device verification remain planned |
 | 10 | Android foreground service and screen-off/background operation | Microphone foreground service added; Activity can reattach to the service-owned voice node after reopening; CI and physical screen-off tests pending |
 | 11 | Premium responsive UI, accessibility and localization | Original SVG brand source plus native VectorDrawable icons added for Wi-Fi Direct, search, host/radio, join, private call, call end and PTT microphone; broader UI/accessibility/localization work planned |
 | 12 | Multi-device tests, performance tuning, release build and APK | Planned |
@@ -29,6 +29,7 @@
 - The host controls the speaker floor; clients request permission before sending voice. This is a simple first-come grant, not a priority queue.
 - The 50-device cap is only a configured admission limit, not a tested performance guarantee.
 - The room protocol sends a version number during JOIN; clients with a mismatched protocol are rejected with an update message.
+- Each channel uses a random 128-bit invite secret. HMAC-SHA256 challenge-response authenticates joiners; a fresh per-connection key protects voice payloads with AES-GCM and duplicate nonces are rejected. Control messages and room metadata remain plaintext; the host can decrypt relayed voice, so this is not end-to-end encryption.
 
 ## Verification policy
 A phase is complete only after code is committed and Android CI passes. Hotspot reachability, audio behavior, concurrency and capacity require physical-device tests.
