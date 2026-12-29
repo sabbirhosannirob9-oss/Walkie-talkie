@@ -48,7 +48,7 @@ class RoomCryptoTest {
         val valid = sharedSession.encrypt(byteArrayOf(4, 5, 6), 17)
         assertArrayEquals(byteArrayOf(4, 5, 6), sharedReceiver.decrypt(valid, 17))
         try {
-            sharedReceiver.decrypt(valid)
+            sharedReceiver.decrypt(valid, 17)
             throw AssertionError("Replayed nonce should be rejected")
         } catch (_: IllegalArgumentException) {
             // Expected replay rejection.
