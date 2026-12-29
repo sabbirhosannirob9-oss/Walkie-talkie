@@ -21,12 +21,14 @@ internal class RoomCrypto private constructor(private val key: ByteArray) {
 
     fun newChallenge(): ByteArray = ByteArray(32).also(random::nextBytes)
 
-    fun createProof(challenge: ByteArray): ByteArray = hmac(challenge)
+    fun createProof(challenge: ByteArray): ByteArray =
+        hmac("WALKIE-PAIRING-PROOF-v1".toByteArray(Charsets.UTF_8) + challenge)
 
     fun verifyProof(challenge: ByteArray, proof: ByteArray): Boolean =
         MessageDigest.isEqual(hmac(challenge), proof)
 
-    fun sessionFor(challenge: ByteArray): RoomCrypto = RoomCrypto(hmac(challenge))
+    fun sessionFor(challenge: ByteArray): RoomCrypto =
+        RoomCrypto(hmac("WALKIE-AUDIO-SESSION-v1".toByteArray(Charsets.UTF_8) + challenge))
 
     @Synchronized
     fun encrypt(plain: ByteArray, packetType: Int): ByteArray {
