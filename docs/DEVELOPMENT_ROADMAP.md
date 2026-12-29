@@ -15,7 +15,7 @@
 | 3 | Channel identity, join/leave and member roster | Basic implementation added; CI/device verification pending |
 | 4 | Push-to-talk floor control: one active speaker | Host-authoritative grant/release added; CI/device verification pending |
 | 5 | Private one-to-one voice calls | Planned |
-| 6 | Opus codec, jitter buffer, echo/noise handling and reconnect | Planned |
+| 6 | Bounded PCM playback queue to isolate socket reads from audio writes | Initial queue added; tuning/device tests pending |
 | 7 | Wi-Fi Direct discovery and peer connections | Planned |
 | 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Planned |
 | 9 | Pairing, identity, encrypted sessions and replay protection | Planned |
@@ -32,3 +32,10 @@
 
 ## Verification policy
 A phase is complete only after code is committed and Android CI passes. Hotspot reachability, audio behavior, concurrency and capacity require physical-device tests.
+
+
+## Audio playback improvement
+- Added a bounded 12-frame PCM playback queue (about 480 ms at the current 40 ms frame size).
+- Network receive workers enqueue copied audio frames instead of writing directly to AudioTrack. A dedicated worker performs playback writes.
+- If playback falls behind, the oldest queued frame is dropped to limit latency growth. This is a basic jitter/latency safeguard, not a true adaptive jitter buffer.
+- Opus compression, echo cancellation, noise suppression, packet-loss concealment and physical latency testing remain outstanding.
