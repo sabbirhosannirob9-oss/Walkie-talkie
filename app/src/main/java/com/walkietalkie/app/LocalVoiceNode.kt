@@ -853,6 +853,11 @@ class LocalVoiceNode(
                     connected = true
                     readPeer(peer, false)
                 } catch (_: Exception) {
+                    client?.let { failedPeer ->
+                        try { failedPeer.socket.close() } catch (_: Exception) {}
+                        if (client === failedPeer) client = null
+                    }
+                    ready.set(false)
                     if (running.get()) statusListener("Reconnect attempt ${index + 1} failed")
                 }
                 if (!running.get()) return
