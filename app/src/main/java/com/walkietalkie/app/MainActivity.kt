@@ -46,6 +46,8 @@ class MainActivity : Activity() {
     private val roomName = "OPEN CHANNEL"
     private var hostingRoom = false
     private val discovered = LinkedHashMap<String, LanDiscovery.DiscoveredRoom>()
+    private var expandedHowCard: android.view.View? = null
+    private var expandedHowBody: android.view.View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -140,16 +142,59 @@ class MainActivity : Activity() {
 
         fun page(title:String,subtitle:String)=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
-            addView(TextView(this@MainActivity).apply { text=title; textSize=23f; setTextColor(Color.WHITE); typeface=Typeface.DEFAULT_BOLD; setPadding(2,10,2,2) })
-            addView(TextView(this@MainActivity).apply { text=subtitle; textSize=12f; setTextColor(Color.rgb(155,174,192)); setPadding(2,0,2,14) })
+            addView(TextView(this@MainActivity).apply { text=title; textSize=24f; setTextColor(Color.WHITE); typeface=Typeface.DEFAULT_BOLD; setPadding(2,10,2,2) })
+            addView(TextView(this@MainActivity).apply { text=subtitle; textSize=13f; setTextColor(Color.rgb(165,184,201)); setPadding(2,0,2,14) })
         }
         fun card(parent:LinearLayout,title:String,description:String) {
-            val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(14,12,14,13); background=android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius=16f*resources.displayMetrics.density; setColor(Color.rgb(17,28,43)); setStroke(1,Color.rgb(34,54,72))
-            } }
-            box.addView(TextView(this).apply { text=title; textSize=10f; letterSpacing=.08f; setTextColor(accent); typeface=Typeface.DEFAULT_BOLD })
-            box.addView(TextView(this).apply { text=description; textSize=12f; setTextColor(Color.rgb(190,202,214)); setPadding(0,5,0,0) })
-            parent.addView(box,LinearLayout.LayoutParams(-1,-2).apply { topMargin=7.toDp(); bottomMargin=7.toDp() })
+            val box=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL
+                setPadding(14,11,14,11)
+                isClickable=true
+                background=android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius=15f*resources.displayMetrics.density
+                    setColor(Color.rgb(17,28,43))
+                    setStroke(1,Color.rgb(34,54,72))
+                }
+            }
+            val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+            val label=TextView(this).apply {
+                text=title.replace("HOW IT WORKS · ","")
+                textSize=12f
+                letterSpacing=.015f
+                setTextColor(accent)
+                typeface=Typeface.DEFAULT_BOLD
+            }
+            row.addView(label,LinearLayout.LayoutParams(0,-2,1f))
+            val hint=TextView(this).apply { text="How it works  ⌄"; textSize=11f; setTextColor(Color.rgb(165,185,199)) }
+            row.addView(hint)
+            box.addView(row)
+            val body=TextView(this).apply {
+                text=description
+                textSize=14f
+                setTextColor(Color.rgb(211,221,231))
+                setLineSpacing(2f,1.08f)
+                setPadding(0,9,0,3)
+                visibility=android.view.View.GONE
+            }
+            box.addView(body)
+            box.setOnClickListener {
+                if (expandedHowCard === box) {
+                    body.visibility=android.view.View.GONE
+                    hint.text="How it works  ⌄"
+                    expandedHowCard=null
+                    expandedHowBody=null
+                } else {
+                    expandedHowBody?.visibility=android.view.View.GONE
+                    (expandedHowCard?.findViewWithTag<TextView>("how_hint"))?.text="How it works  ⌄"
+                    expandedHowCard=box
+                    expandedHowBody=body
+                    body.visibility=android.view.View.VISIBLE
+                    hint.text="Close  ⌃"
+                    hint.tag="how_hint"
+                }
+            }
+            hint.tag="how_hint"
+            parent.addView(box,LinearLayout.LayoutParams(-1,-2).apply { topMargin=4.toDp(); bottomMargin=4.toDp() })
         }
         fun section(parent:LinearLayout,label:String) { parent.addView(sectionTitle(label)) }
         fun action(parent:LinearLayout,label:String,icon:Int,handler:()->Unit) {
@@ -396,7 +441,7 @@ class MainActivity : Activity() {
         textSize = 11f
         letterSpacing = 0.13f
         setTextColor(Color.LTGRAY)
-        setPadding(0, 24, 0, 8)
+        setPadding(0, 16, 0, 7)
     }
 
     private fun actionButton(value: String, iconRes: Int? = null) = Button(this).apply {
@@ -463,6 +508,25 @@ class MainActivity : Activity() {
                 Toast.LENGTH_LONG
             ).show()
         }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.action == MotionEvent.ACTION_DOWN) {
+            val card = expandedHowCard
+            if (card != null) {
+                val rect = android.graphics.Rect()
+                card.getGlobalVisibleRect(rect)
+                val x = event.rawX.toInt()
+                val y = event.rawY.toInt()
+                if (!rect.contains(x, y)) {
+                    expandedHowBody?.visibility = android.view.View.GONE
+                    (card.findViewWithTag<TextView>("how_hint"))?.text = "How it works  ⌄"
+                    expandedHowCard = null
+                    expandedHowBody = null
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onResume() {
