@@ -3,6 +3,8 @@ package com.walkietalkie.app
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.ServerSocket
@@ -52,12 +54,16 @@ class LocalVoiceNode(
     private val running = AtomicBoolean(false)
     private val ready = AtomicBoolean(false)
     private val talking = AtomicBoolean(false)
+    private val privateAudioRunning = AtomicBoolean(false)
     @Volatile private var playback: PcmJitterPlayer? = null
     private val floorLock = Any()
     @Volatile private var server: ServerSocket? = null
     @Volatile private var client: Peer? = null
     @Volatile private var hosting = false
     @Volatile private var recorder: AudioRecord? = null
+    @Volatile private var privateRecorder: AudioRecord? = null
+    @Volatile private var echoCanceler: AcousticEchoCanceler? = null
+    @Volatile private var noiseSuppressor: NoiseSuppressor? = null
     @Volatile private var roomName = "OPEN CHANNEL"
     @Volatile private var displayName = "Guest"
     @Volatile private var currentSpeaker = ""
@@ -104,6 +110,7 @@ class LocalVoiceNode(
     }
 
     fun endPrivateCall() {
+        stopPrivateAudio()
         if (hosting) {
             val otherName = if (privateCaller == "Host") privateTarget else privateCaller
             peers.firstOrNull { it.joined && it.name == otherName }?.let {
@@ -186,7 +193,7 @@ class LocalVoiceNode(
     }
 
     fun startTalking() {
-        if (!ready.get() || !running.get() || !talking.compareAndSet(false, true)) return
+        if (privateCallActive || !ready.get() || !running.get() || !talking.compareAndSet(false, true)) return
         executor.execute {
             var input: AudioRecord? = null
             try {
@@ -237,6 +244,73 @@ class LocalVoiceNode(
 
     fun stopTalking() {
         talking.set(false)
+    }
+
+    /** Full-duplex private voice: microphone capture continues until the call ends. */
+    private fun startPrivateAudio() {
+        if (hosting && privateCaller != "Host") return
+        if (!privateAudioRunning.compareAndSet(false, true)) return
+        executor.execute {
+            var input: AudioRecord? = null
+            try {
+                val min = AudioRecord.getMinBufferSize(
+                    SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+                )
+                if (min <= 0) throw IllegalStateException("Private-call microphone format unavailable")
+                input = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION, SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(min, MAX_FRAME_BYTES * 4)
+                )
+                if (input.state != AudioRecord.STATE_INITIALIZED) {
+                    throw IllegalStateException("Private-call microphone could not start")
+                }
+                privateRecorder = input
+                if (AcousticEchoCanceler.isAvailable()) {
+                    echoCanceler = AcousticEchoCanceler.create(input.audioSessionId)?.apply { enabled = true }
+                }
+                if (NoiseSuppressor.isAvailable()) {
+                    noiseSuppressor = NoiseSuppressor.create(input.audioSessionId)?.apply { enabled = true }
+                }
+                input.startRecording()
+                val buffer = ShortArray(FRAME_SAMPLES)
+                while (running.get() && privateAudioRunning.get() && privateCallActive) {
+                    val count = input.read(buffer, 0, buffer.size)
+                    if (count > 0) {
+                        val bytes = ByteArray(count * 2)
+                        for (i in 0 until count) {
+                            bytes[i * 2] = (buffer[i].toInt() and 0xff).toByte()
+                            bytes[i * 2 + 1] = (buffer[i].toInt() shr 8).toByte()
+                        }
+                        sendAudio(bytes)
+                    } else if (count < 0) {
+                        throw IllegalStateException("Private-call microphone read failed ($count)")
+                    }
+                }
+            } catch (e: Exception) {
+                if (running.get() && privateCallActive) onStatus("Private call audio: ${e.localizedMessage}")
+            } finally {
+                privateAudioRunning.set(false)
+                try { input?.stop() } catch (_: Exception) {}
+                try { input?.release() } catch (_: Exception) {}
+                if (privateRecorder === input) privateRecorder = null
+                try { echoCanceler?.release() } catch (_: Exception) {}
+                try { noiseSuppressor?.release() } catch (_: Exception) {}
+                echoCanceler = null
+                noiseSuppressor = null
+            }
+        }
+    }
+
+    private fun stopPrivateAudio() {
+        privateAudioRunning.set(false)
+        try { privateRecorder?.stop() } catch (_: Exception) {}
+        try { privateRecorder?.release() } catch (_: Exception) {}
+        privateRecorder = null
+        try { echoCanceler?.release() } catch (_: Exception) {}
+        try { noiseSuppressor?.release() } catch (_: Exception) {}
+        echoCanceler = null
+        noiseSuppressor = null
     }
 
     private fun requestFloor(): Boolean {
@@ -344,6 +418,7 @@ class LocalVoiceNode(
                     PRIVATE_ACCEPT -> {
                         if (!isHost || peer.name != privateTarget || privateCaller.isBlank()) continue
                         privateCallActive = true
+                        if (privateCaller == "Host") startPrivateAudio()
                         val callerPeer = peers.firstOrNull { it.joined && it.name == privateCaller }
                         callerPeer?.let { sendControl(it, PRIVATE_STARTED) }
                         sendControl(peer, PRIVATE_STARTED)
@@ -362,16 +437,18 @@ class LocalVoiceNode(
                     PRIVATE_STARTED -> {
                         if (isHost) continue
                         privateCallActive = true
+                        startPrivateAudio()
                         onPrivateCallEvent("active", pendingCaller)
                     }
                     PRIVATE_END -> {
                         if (isHost) {
                             val otherName = if (peer.name == privateCaller) privateTarget else privateCaller
                             peers.firstOrNull { it.joined && it.name == otherName }?.let { sendControl(it, PRIVATE_END) }
-                            if (otherName == "Host") onPrivateCallEvent("ended", peer.name)
+                            if (otherName == "Host") { stopPrivateAudio(); onPrivateCallEvent("ended", peer.name) }
                             privateCaller = ""; privateTarget = ""; privateCallActive = false
                         } else {
                             privateCallActive = false; pendingCaller = ""
+                            stopPrivateAudio()
                             onPrivateCallEvent("ended", "")
                         }
                     }
@@ -601,6 +678,7 @@ class LocalVoiceNode(
         running.set(false)
         ready.set(false)
         talking.set(false)
+        stopPrivateAudio()
         try { server?.close() } catch (_: Exception) {}
         peers.forEach { try { it.socket.close() } catch (_: Exception) {} }
         try { client?.socket?.close() } catch (_: Exception) {}
