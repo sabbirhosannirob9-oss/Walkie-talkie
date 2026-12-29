@@ -727,14 +727,6 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onDestroy() {
-        try { voiceRecorder?.stop() } catch (_:Exception) {}
-        try { voiceRecorder?.release() } catch (_:Exception) {}
-        voiceRecorder=null
-        chatTransport.stop()
-        super.onDestroy()
-    }
-
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_DOWN) {
             val card = expandedHowCard
@@ -768,7 +760,11 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         // The foreground service owns the active node; do not stop it when the UI closes.
-        discovery.stop()
+        try { voiceRecorder?.stop() } catch (_:Exception) {}
+        try { voiceRecorder?.release() } catch (_:Exception) {}
+        voiceRecorder = null
+        if (::chatTransport.isInitialized) chatTransport.stop()
+        if (::discovery.isInitialized) discovery.stop()
         if (::meshDiscovery.isInitialized) meshDiscovery.stop()
         super.onDestroy()
     }
