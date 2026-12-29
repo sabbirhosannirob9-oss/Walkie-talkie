@@ -68,6 +68,7 @@ internal class MeshOverlayTransport(
                 val socket = Socket()
                 socket.tcpNoDelay = true
                 socket.connect(java.net.InetSocketAddress(host, PORT), 5000)
+                socket.soTimeout = 10_000
                 establish(socket, outbound = true)
             } catch (e: Exception) {
                 onStatus("Mesh peer connection failed: ${e.localizedMessage}")
@@ -167,8 +168,11 @@ internal class MeshOverlayTransport(
             existing.close()
             router.removeNeighbor(peer.id)
         }
+        if (peers.size >= 16 || !router.addNeighbor(peer.id)) {
+            peer.close()
+            return
+        }
         peers[peer.id] = peer
-        router.addNeighbor(peer.id)
         onStatus("Mesh peer connected · ${peers.size} linked")
     }
 
@@ -184,7 +188,7 @@ internal class MeshOverlayTransport(
                 if (packet.destinationId == "broadcast") {
                     val id = packet.packetId.joinToString("") { "%02x".format(it.toInt() and 0xff) }
                     val firstDelivery = delivered.add(id)
-                    if (delivered.size > 4096) delivered.clear()
+                    if (delivered.size > 4096) delivered.firstOrNull()?.let(delivered::remove)
                     val forward = router.shouldForward(packet, peer.id)
                     if (firstDelivery) onMessage(packet.payload, packet.originId)
                     if (forward) {
