@@ -22,17 +22,30 @@ class MainActivity : Activity() {
     private val accent = Color.rgb(42, 211, 190)
     private lateinit var status: TextView
     private lateinit var node: LocalVoiceNode
+    private lateinit var discovery: LanDiscovery
     private lateinit var talkButton: Button
+    private lateinit var discoveredContainer: LinearLayout
+    private lateinit var addressInput: EditText
     private val roomName = "OPEN CHANNEL"
+    private val discovered = LinkedHashMap<String, LanDiscovery.DiscoveredRoom>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        discovery = LanDiscovery(
+            onRoomFound = { room -> runOnUiThread { addDiscoveredRoom(room) } },
+            onStatus = { message -> runOnUiThread { if (!node.isReady()) status.text = message } }
+        )
         node = LocalVoiceNode(
-            onStatus = { message -> runOnUiThread {
-                status.text = message
-                talkButton.isEnabled = node.isReady()
-                talkButton.alpha = if (talkButton.isEnabled) 1f else 0.45f
-            } },
+            onStatus = { message ->
+                if (message.startsWith("Hosting ")) {
+                    discovery.startAdvertising(roomName)
+                }
+                runOnUiThread {
+                    status.text = message
+                    talkButton.isEnabled = node.isReady()
+                    talkButton.alpha = if (talkButton.isEnabled) 1f else 0.45f
+                }
+            },
             onVoice = { /* Audio playback is handled by LocalVoiceNode. */ }
         )
         render()
@@ -79,14 +92,16 @@ class MainActivity : Activity() {
         val host = actionButton("START A CHANNEL  ·  HOST")
         host.setOnClickListener {
             if (hasAudioPermission()) {
+                discovered.clear()
+                discoveredContainer.removeAllViews()
                 node.startHost(roomName)
                 status.text = "Starting channel… Host IP: ${localIpv4Address()}"
             } else requestAudioPermission()
         }
         root.addView(host)
 
-        val address = EditText(this).apply {
-            hint = "Host IP address  (e.g. 192.168.43.1)"
+        addressInput = EditText(this).apply {
+            hint = "Host IP address  (manual fallback)"
             setHintTextColor(Color.GRAY)
             setTextColor(Color.WHITE)
             textSize = 14f
@@ -96,19 +111,36 @@ class MainActivity : Activity() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_URI
         }
-        root.addView(address, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 12 })
+        root.addView(addressInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 12 })
 
-        val join = actionButton("JOIN CHANNEL")
+        val join = actionButton("JOIN BY IP")
         join.setOnClickListener {
-            val ip = address.text.toString().trim()
+            val ip = addressInput.text.toString().trim()
             if (ip.isBlank()) {
                 Toast.makeText(this, "Enter the host phone's local IP address", Toast.LENGTH_LONG).show()
-            } else if (hasAudioPermission()) {
-                node.joinHost(ip)
-                status.text = "Connecting to $ip…"
-            } else requestAudioPermission()
+            } else connectToRoom(ip)
         }
         root.addView(join)
+
+        val scan = actionButton("FIND NEARBY CHANNELS")
+        scan.setOnClickListener {
+            discovered.clear()
+            discoveredContainer.removeAllViews()
+            discovery.startScanning()
+        }
+        root.addView(scan, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
+
+        discoveredContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 4, 0, 0)
+        }
+        root.addView(discoveredContainer)
+        root.addView(TextView(this).apply {
+            text = "Nearby discovery works only when the Wi-Fi/hotspot allows local broadcast traffic. If no room appears, use the host IP manually."
+            textSize = 11f
+            setTextColor(Color.GRAY)
+            setPadding(0, 8, 0, 0)
+        })
 
         root.addView(sectionTitle("PUSH TO TALK"))
         talkButton = Button(this).apply {
@@ -151,6 +183,7 @@ class MainActivity : Activity() {
             setPadding(16, 22, 16, 12)
             setOnClickListener {
                 node.stop()
+                discovery.stopAdvertising()
                 status.text = "Disconnected"
                 talkButton.isEnabled = false
                 talkButton.alpha = 0.45f
@@ -164,6 +197,25 @@ class MainActivity : Activity() {
             setPadding(0, 12, 0, 0)
         })
         setContentView(root)
+    }
+
+    private fun addDiscoveredRoom(room: LanDiscovery.DiscoveredRoom) {
+        val key = "${room.hostAddress}:${room.tcpPort}"
+        if (discovered.containsKey(key)) return
+        discovered[key] = room
+        val item = actionButton("${room.roomName}  ·  ${room.hostAddress}")
+        item.setOnClickListener { connectToRoom(room.hostAddress, room.tcpPort) }
+        discoveredContainer.addView(item, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
+    }
+
+    private fun connectToRoom(ip: String, port: Int = 47890) {
+        if (!hasAudioPermission()) {
+            requestAudioPermission()
+            return
+        }
+        discovery.stopScanning()
+        node.joinHost(ip, port)
+        status.text = "Connecting to $ip…"
     }
 
     private fun localIpv4Address(): String {
@@ -191,7 +243,7 @@ class MainActivity : Activity() {
         textSize = 13f
         setTextColor(Color.WHITE)
         setBackgroundColor(panel)
-        minHeight = 54
+        minHeight = 50
     }
 
     private fun hasAudioPermission(): Boolean =
@@ -221,6 +273,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         node.stop()
+        discovery.stop()
         super.onDestroy()
     }
 }
