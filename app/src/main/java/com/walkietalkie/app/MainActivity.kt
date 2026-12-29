@@ -125,331 +125,170 @@ class MainActivity : Activity() {
     }
 
     private fun render() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 28, 24, 24)
-            setBackgroundColor(bg)
-        }
-        val brand = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        brand.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_walkie_launcher)
-            contentDescription = "Walkie Talkie"
-        }, LinearLayout.LayoutParams(48, 48))
-        brand.addView(TextView(this).apply {
-            text = "WALKIE"
-            textSize = 13f
-            letterSpacing = 0.24f
-            setTextColor(accent)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(12, 0, 0, 0)
+        val root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(bg) }
+        val header = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(18,12,18,10) }
+        header.addView(ImageView(this).apply { setImageResource(R.drawable.ic_walkie_launcher); contentDescription="Walkie Talkie" },LinearLayout.LayoutParams(38,38))
+        header.addView(LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; setPadding(10,0,0,0)
+            addView(TextView(this@MainActivity).apply { text="WALKIE TALKIE"; textSize=12f; letterSpacing=.18f; setTextColor(accent); typeface=Typeface.DEFAULT_BOLD })
+            addView(TextView(this@MainActivity).apply { text="LOCAL VOICE NETWORK"; textSize=9f; letterSpacing=.08f; setTextColor(Color.LTGRAY) })
         })
-        root.addView(brand)
-        root.addView(TextView(this).apply {
-            text = "Talk nearby. Stay connected."
-            textSize = 27f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            setPadding(0, 12, 0, 4)
-        })
-        root.addView(TextView(this).apply {
-            text = "LOCAL  •  PRIVATE  •  INTERNET-FREE"
-            textSize = 11f
-            letterSpacing = 0.12f
-            setTextColor(Color.LTGRAY)
-        })
+        root.addView(header)
+        val pages=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(16,4,16,14) }
+        val scroll=android.widget.ScrollView(this).apply { isFillViewport=true; addView(pages) }
+        root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
 
-        status = TextView(this).apply {
-            text = "Ready · connect phones to the same Wi-Fi / hotspot"
-            textSize = 13f
-            setTextColor(accent)
-            setPadding(16, 16, 16, 16)
-            setBackgroundColor(panel)
+        fun page(title:String,subtitle:String)=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            addView(TextView(this@MainActivity).apply { text=title; textSize=23f; setTextColor(Color.WHITE); typeface=Typeface.DEFAULT_BOLD; setPadding(2,10,2,2) })
+            addView(TextView(this@MainActivity).apply { text=subtitle; textSize=12f; setTextColor(Color.rgb(155,174,192)); setPadding(2,0,2,14) })
         }
-        status.setTextIsSelectable(true)
-        status.setOnLongClickListener {
-            val code = node.currentInviteCode()
-            if (code.isNotBlank()) {
-                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Channel invite code", code))
-                Toast.makeText(this, "Invite code copied", Toast.LENGTH_SHORT).show()
-                true
-            } else false
+        fun card(parent:LinearLayout,title:String,description:String) {
+            val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(14,12,14,13); background=android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius=16f*resources.displayMetrics.density; setColor(Color.rgb(17,28,43)); setStroke(1,Color.rgb(34,54,72))
+            } }
+            box.addView(TextView(this).apply { text=title; textSize=10f; letterSpacing=.08f; setTextColor(accent); typeface=Typeface.DEFAULT_BOLD })
+            box.addView(TextView(this).apply { text=description; textSize=12f; setTextColor(Color.rgb(190,202,214)); setPadding(0,5,0,0) })
+            parent.addView(box,LinearLayout.LayoutParams(-1,-2).apply { topMargin=7.toDp(); bottomMargin=7.toDp() })
         }
-        root.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 28 })
-        inviteCodeText = TextView(this).apply {
-            textSize = 13f
-            setTextColor(accent)
-            setPadding(16, 12, 16, 12)
-            setBackgroundColor(panel)
-            visibility = android.view.View.GONE
-            setOnLongClickListener {
-                val code = node.currentInviteCode()
-                if (code.isNotBlank()) {
-                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Channel invite code", code))
-                    Toast.makeText(this@MainActivity, "Invite code copied", Toast.LENGTH_SHORT).show()
-                    true
-                } else false
+        fun section(parent:LinearLayout,label:String) { parent.addView(sectionTitle(label)) }
+        fun action(parent:LinearLayout,label:String,icon:Int,handler:()->Unit) {
+            val button=actionButton(label,icon); button.setOnClickListener { handler() }
+            parent.addView(button,LinearLayout.LayoutParams(-1,-2).apply { topMargin=5.toDp() })
+        }
+        fun field(hintText:String,defaultText:String?=null)=EditText(this).apply {
+            hint=hintText; setHintTextColor(Color.rgb(117,137,156)); setTextColor(Color.WHITE); textSize=14f
+            setSingleLine(true); setPadding(15,13,15,13); defaultText?.let { setText(it) }
+            background=android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius=13f*resources.displayMetrics.density; setColor(Color.rgb(16,27,42)); setStroke(1,Color.rgb(39,59,77))
             }
         }
-        root.addView(inviteCodeText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
-        node.currentInviteCode().takeIf { node.isHostingRoom() && it.isNotBlank() }?.let { code ->
-            inviteCodeText.visibility = android.view.View.VISIBLE
-            inviteCodeText.text = "CHANNEL INVITE  ·  $code\nLong-press to copy"
-        }
 
-        root.addView(sectionTitle("CHANNEL MEMBERS"))
-        rosterText = TextView(this).apply {
-            text = "No members connected"
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            setPadding(14, 14, 14, 14)
-            setBackgroundColor(panel)
+        val home=page("Your channel","Your live room, members and push-to-talk.")
+        status=TextView(this).apply { text="Ready · connect to a channel"; textSize=13f; setTextColor(accent); setPadding(15,15,15,15)
+            background=android.graphics.drawable.GradientDrawable().apply { cornerRadius=16f*resources.displayMetrics.density; setColor(Color.rgb(18,43,53)); setStroke(1,Color.rgb(36,110,110)) }
+            setTextIsSelectable(true)
+            setOnLongClickListener { val code=node.currentInviteCode(); if(code.isNotBlank()) { val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager; cb.setPrimaryClip(android.content.ClipData.newPlainText("Invite code",code)); Toast.makeText(this@MainActivity,"Invite code copied",Toast.LENGTH_SHORT).show(); true } else false }
         }
-        root.addView(rosterText)
-        memberActions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(memberActions)
-        speakerText = TextView(this).apply {
-            text = "Channel is free"
-            textSize = 12f
-            setTextColor(accent)
-            setPadding(4, 10, 4, 4)
+        home.addView(status)
+        section(home,"CHANNEL MEMBERS")
+        rosterText=TextView(this).apply { text="No members connected"; textSize=14f; setTextColor(Color.WHITE); setPadding(14,15,14,15)
+            background=android.graphics.drawable.GradientDrawable().apply { cornerRadius=15f*resources.displayMetrics.density; setColor(Color.rgb(17,28,43)); setStroke(1,Color.rgb(34,54,72)) } }
+        home.addView(rosterText)
+        speakerText=TextView(this).apply { text="●  Channel is free"; textSize=12f; setTextColor(accent); setPadding(4,10,4,10) }
+        home.addView(speakerText)
+        card(home,"HOW IT WORKS · CHANNEL","এখানে সংযুক্ত সদস্যদের নাম এবং কে কথা বলছে দেখা যাবে। সবুজ স্ট্যাটাস মানে চ্যানেল প্রস্তুত।")
+        section(home,"PUSH TO TALK")
+        talkButton=Button(this).apply {
+            text="HOLD TO TALK"; textSize=15f; letterSpacing=.04f; setTextColor(Color.rgb(5,25,30)); isAllCaps=false; minHeight=68
+            setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_mic,0,0,0); compoundDrawablePadding=12
+            background=android.graphics.drawable.GradientDrawable().apply { cornerRadius=18f*resources.displayMetrics.density; setColor(accent) }
+            isEnabled=false; alpha=.45f
+            setOnTouchListener { _,e -> when(e.action) {
+                MotionEvent.ACTION_DOWN -> { if(node.isReady() && hasAudioPermission()) { node.startTalking(); text="TRANSMITTING…" } else Toast.makeText(this@MainActivity,"আগে একটি চ্যানেলে যুক্ত হন",Toast.LENGTH_SHORT).show(); true }
+                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> { node.stopTalking(); text="HOLD TO TALK"; true }
+                else -> true
+            } }
         }
-        root.addView(speakerText)
+        home.addView(talkButton,LinearLayout.LayoutParams(-1,-2).apply { topMargin=6.toDp() })
+        card(home,"HOW IT WORKS · TALK","চ্যানেলে যুক্ত হওয়ার পর বোতামটি চেপে ধরে কথা বলুন। কথা শেষ হলে ছেড়ে দিন। এক সময়ে একজন কথা বলতে পারবেন।")
+        action(home,"DISCONNECT FROM CHANNEL",R.drawable.ic_call_end) {
+            node.stop(); WalkieTalkieService.stop(this); wifiDirect.removeGroup(); discovery.stopAdvertising()
+            status.text="Disconnected"; talkButton.isEnabled=false; talkButton.alpha=.45f; talkButton.text="HOLD TO TALK"
+            rosterText.text="No members connected"; speakerText.text="●  Channel is free"
+        }
+        pages.addView(home)
 
-        root.addView(sectionTitle("WI-FI DIRECT · NO ROUTER REQUIRED"))
-        val p2pHost = actionButton("CREATE WI-FI DIRECT GROUP", R.drawable.ic_wifi_direct)
-        p2pHost.setOnClickListener {
-            if (hasAudioPermission() && hasWifiDirectPermission()) wifiDirect.createGroup() else requestAudioPermission()
+        val connect=page("Connect","Choose the easiest way to connect nearby phones.")
+        section(connect,"WI-FI DIRECT")
+        action(connect,"CREATE WI-FI DIRECT GROUP",R.drawable.ic_wifi_direct) { if(hasAudioPermission() && hasWifiDirectPermission()) wifiDirect.createGroup() else requestAudioPermission() }
+        card(connect,"HOW IT WORKS · CREATE","একটি ফোনে Create চাপুন। অন্য ফোনে Find Wi-Fi Direct Devices চাপুন এবং প্রথম ফোনটি নির্বাচন করুন। রাউটার লাগে না; Wi-Fi চালু থাকতে হবে।")
+        action(connect,"FIND WI-FI DIRECT DEVICES",R.drawable.ic_search) { wifiDirectContainer.removeAllViews(); if(hasWifiDirectPermission()) wifiDirect.discover() else requestAudioPermission() }
+        wifiDirectContainer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }; connect.addView(wifiDirectContainer)
+        card(connect,"HOW IT WORKS · FIND","অন্য ফোনে অ্যাপ খোলা রাখুন। তালিকায় ডিভাইস এলে নামের ওপর চাপ দিয়ে যুক্ত হন।")
+        section(connect,"WI-FI / MOBILE HOTSPOT")
+        action(connect,"START A CHANNEL · HOST",R.drawable.ic_radio) {
+            if(hasAudioPermission()) { discovered.clear(); discoveredContainer.removeAllViews(); hostingRoom=true; WalkieTalkieService.start(this,node); node.startHost(roomName); status.text="Starting channel · IP: "+localIpv4Address()+" · Invite: "+node.currentInviteCode() } else requestAudioPermission()
         }
-        root.addView(p2pHost)
-        val p2pScan = actionButton("FIND WI-FI DIRECT DEVICES", R.drawable.ic_search)
-        p2pScan.setOnClickListener {
-            wifiDirectContainer.removeAllViews()
-            if (hasWifiDirectPermission()) wifiDirect.discover() else requestAudioPermission()
+        card(connect,"HOW IT WORKS · HOST","সব ফোন একই Wi-Fi বা একটি ফোনের হটস্পটে যুক্ত করুন। একটি ফোন Host হবে। অন্যদের Host-এর IP address ও invite code দিন।")
+        addressInput=field("Host phone local IP address")
+        connect.addView(addressInput,LinearLayout.LayoutParams(-1,-2).apply { topMargin=8.toDp() })
+        nameInput=field("Your display name","Guest")
+        connect.addView(nameInput,LinearLayout.LayoutParams(-1,-2).apply { topMargin=7.toDp() })
+        inviteCodeInput=field("Channel invite code")
+        inviteCodeInput.inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        connect.addView(inviteCodeInput,LinearLayout.LayoutParams(-1,-2).apply { topMargin=7.toDp() })
+        action(connect,"JOIN CHANNEL BY IP",R.drawable.ic_link) {
+            val ip=addressInput.text.toString().trim()
+            if(ip.isBlank()) Toast.makeText(this,"Host-এর IP address লিখুন",Toast.LENGTH_LONG).show() else connectToRoom(ip)
         }
-        root.addView(p2pScan, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
-        wifiDirectContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(wifiDirectContainer)
+        card(connect,"HOW IT WORKS · JOIN","Host-এর IP, নিজের নাম ও invite code লিখে Join চাপুন।")
+        action(connect,"FIND NEARBY CHANNELS",R.drawable.ic_search) { discovered.clear(); discoveredContainer.removeAllViews(); discovery.startScanning() }
+        discoveredContainer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }; connect.addView(discoveredContainer)
+        card(connect,"TIP","কোনো চ্যানেল না পেলে একই নেটওয়ার্কে আছেন কি না দেখুন। Broadcast বন্ধ থাকলে Host-এর IP দিয়ে যুক্ত হন।")
+        inviteCodeText=TextView(this).apply { textSize=12f; setTextColor(accent); setPadding(12,12,12,12); visibility=android.view.View.GONE
+            background=android.graphics.drawable.GradientDrawable().apply { cornerRadius=12f*resources.displayMetrics.density; setColor(Color.rgb(17,36,46)); setStroke(1,Color.rgb(36,110,110)) }
+            setOnLongClickListener { val code=node.currentInviteCode(); if(code.isNotBlank()) { val cb=getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager; cb.setPrimaryClip(android.content.ClipData.newPlainText("Invite code",code)); Toast.makeText(this@MainActivity,"Invite code copied",Toast.LENGTH_SHORT).show(); true } else false }
+        }
+        connect.addView(inviteCodeText,LinearLayout.LayoutParams(-1,-2).apply { topMargin=8.toDp() })
+        pages.addView(connect)
 
-        root.addView(sectionTitle("MULTI-HOP MESH RELAY"))
-        val meshInfo = TextView(this).apply {
-            text = "Connect nearby phones by local IP. Encrypted voice and PTT requests can cross up to 8 relay hops. A mesh-only member can join with the invite code and connect to any nearby mesh phone; one channel host controls the speaking turn."
-            textSize = 12f
-            setTextColor(Color.LTGRAY)
-            setPadding(12, 8, 12, 12)
-        }
-        root.addView(meshInfo)
-        meshPeerInput = EditText(this).apply {
-            hint = "Mesh peer IP address"
-            setHintTextColor(Color.GRAY)
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            setSingleLine(true)
-            setPadding(16, 14, 16, 14)
-            setBackgroundColor(panel)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-        }
-        root.addView(meshPeerInput)
-        val meshScan = actionButton("FIND NEARBY MESH PEERS", R.drawable.ic_search)
-        meshScan.setOnClickListener {
-            discoveredMeshPeers.clear()
-            meshDiscoveredContainer.removeAllViews()
-            meshDiscovery.startScanning(node.meshNodeId())
-            meshStatusText.text = "Searching nearby mesh peers on local Wi-Fi…"
-        }
-        root.addView(meshScan, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
-        meshDiscoveredContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(meshDiscoveredContainer)
-        val meshConnect = actionButton("CONNECT MESH PEER", R.drawable.ic_link)
-        meshConnect.setOnClickListener {
-            node.connectMeshPeer(meshPeerInput.text.toString())
-            meshStatusText.text = "Connecting · port 47892"
-        }
-        root.addView(meshConnect, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
-        val meshToggle = Switch(this).apply {
-            text = "Use mesh for channel audio"
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            setPadding(4, 10, 4, 10)
-            setOnCheckedChangeListener { _, enabled ->
-                node.setMeshAudioEnabled(enabled)
-                if (enabled) Toast.makeText(this@MainActivity, "Every speaking/listening member must connect to the mesh", Toast.LENGTH_LONG).show()
+        val mesh=page("Mesh relay","Link nearby phones to relay channel audio.")
+        card(mesh,"WHAT IS MESH?","কাছাকাছি ফোন একে অপরের মাধ্যমে ভয়েস ও PTT অনুরোধ পাঠায়। সর্বোচ্চ ৮ relay hop পর্যন্ত যেতে পারে। সব ফোনকে একই reachable local network-এ থাকতে হবে; এটি ইন্টারনেট ছাড়াই কাজ করার জন্য তৈরি।")
+        meshPeerInput=field("Nearby mesh peer IP address")
+        mesh.addView(meshPeerInput)
+        action(mesh,"FIND NEARBY MESH PEERS",R.drawable.ic_search) { discoveredMeshPeers.clear(); meshDiscoveredContainer.removeAllViews(); meshDiscovery.startScanning(node.meshNodeId()); meshStatusText.text="Searching nearby mesh peers…" }
+        meshDiscoveredContainer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }; mesh.addView(meshDiscoveredContainer)
+        action(mesh,"CONNECT TO MESH PEER",R.drawable.ic_link) { node.connectMeshPeer(meshPeerInput.text.toString()); meshStatusText.text="Connecting · port 47892" }
+        card(mesh,"HOW IT WORKS · PEERS","প্রতিটি ফোনে Find Nearby Mesh Peers চাপুন। পাওয়া ডিভাইস নির্বাচন করুন। না পেলে তার local IP লিখে Connect চাপুন।")
+        val meshToggle=Switch(this).apply { text="Use mesh for channel audio"; setTextColor(Color.WHITE); textSize=13f; setPadding(3,10,3,10)
+            setOnCheckedChangeListener { _,enabled -> node.setMeshAudioEnabled(enabled); if(enabled) Toast.makeText(this@MainActivity,"সব কথা বলা ও শোনা ফোনকে mesh-এ যুক্ত করুন",Toast.LENGTH_LONG).show() } }
+        meshToggle.isChecked=node.isMeshAudioEnabled(); meshToggle.isEnabled=!node.isMeshOnly(); mesh.addView(meshToggle)
+        meshStatusText=TextView(this).apply { text="Mesh relay idle · join a channel first"; textSize=12f; setTextColor(accent); setPadding(3,7,3,7) }; mesh.addView(meshStatusText)
+        card(mesh,"HOW IT WORKS · AUDIO","Host mesh audio চালু করবে। কথা বলা ও শোনার সব সদস্যকে mesh-এ যুক্ত থাকতে হবে। Host-ই কথা বলার পালা নিয়ন্ত্রণ করে।")
+        action(mesh,"JOIN WITH MESH INVITE CODE",R.drawable.ic_link) {
+            if(!hasAudioPermission()) requestAudioPermission() else {
+                val code=inviteCodeInput.text.toString().trim()
+                try { RoomCrypto.fromInviteCode(code); hostingRoom=false; WalkieTalkieService.start(this,node); node.joinMeshRoom(nameInput.text.toString(),code); meshToggle.isChecked=true; meshToggle.isEnabled=false; status.text="Mesh-only joined · IP: "+localIpv4Address()+":47892" }
+                catch(e:IllegalArgumentException) { Toast.makeText(this,e.message ?: "Invalid invite code",Toast.LENGTH_LONG).show() }
             }
         }
-        meshToggle.isChecked = node.isMeshAudioEnabled()
-        meshToggle.isEnabled = !node.isMeshOnly()
-        root.addView(meshToggle)
-        meshStatusText = TextView(this).apply {
-            text = "Mesh relay idle · connect after joining a channel"
-            textSize = 12f
-            setTextColor(accent)
-            setPadding(4, 6, 4, 10)
-        }
-        root.addView(meshStatusText)
+        card(mesh,"HOW IT WORKS · MESH JOIN","Connect পেজে পাওয়া invite code এখানে ব্যবহার করুন। এরপর কাছের অন্তত একটি mesh peer-এ যুক্ত হন। Mesh-only সদস্যদের private call এখনো সমর্থিত নয়।")
+        pages.addView(mesh)
 
-        root.addView(sectionTitle("WI-FI / HOTSPOT NETWORK"))
-        val host = actionButton("START A CHANNEL  ·  HOST", R.drawable.ic_radio)
-        host.setOnClickListener {
-            if (hasAudioPermission()) {
-                discovered.clear()
-                discoveredContainer.removeAllViews()
-                hostingRoom = true
-                WalkieTalkieService.start(this, node)
-                node.startHost(roomName)
-                status.text = "Starting channel… Host IP: ${localIpv4Address()} · Voice 47890 · Mesh 47892 · Invite: ${node.currentInviteCode()}"
-            } else requestAudioPermission()
-        }
-        root.addView(host)
+        val calls=page("Private calls","Have a one-to-one conversation inside your channel.")
+        memberActions=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }; calls.addView(memberActions)
+        card(calls,"HOW IT WORKS · CALL","চ্যানেলের সদস্যদের তালিকা এখানে আসবে। যাকে কল করতে চান তার Private Call চাপুন। অপর ফোনে Accept করলে দুজন কথা বলতে পারবেন।")
+        endCallButton=actionButton("END PRIVATE CALL",R.drawable.ic_call_end); endCallButton.visibility=android.view.View.GONE
+        endCallButton.setOnClickListener { node.endPrivateCall(); endCallButton.visibility=android.view.View.GONE }; calls.addView(endCallButton)
+        card(calls,"IMPORTANT","এটি একই স্থানীয় চ্যানেলের সদস্যদের মধ্যে অ্যাপের কল; সাধারণ SIM/mobile-network কল নয়। Mesh-only সদস্যদের private call এখনো নেই।")
+        pages.addView(calls)
 
-        addressInput = EditText(this).apply {
-            hint = "Host IP address  (manual fallback)"
-            setHintTextColor(Color.GRAY)
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            setSingleLine(true)
-            setPadding(16, 14, 16, 14)
-            setBackgroundColor(panel)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_VARIATION_URI
-        }
-        root.addView(addressInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 12 })
-
-        nameInput = EditText(this).apply {
-            hint = "Your display name"
-            setHintTextColor(Color.GRAY)
-            setTextColor(Color.WHITE)
-            setSingleLine(true)
-            setPadding(16, 12, 16, 12)
-            setBackgroundColor(panel)
-            setText("Guest")
-        }
-        root.addView(nameInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10 })
-
-        inviteCodeInput = EditText(this).apply {
-            hint = "32-character channel invite code"
-            setHintTextColor(Color.GRAY)
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            setSingleLine(true)
-            setPadding(16, 14, 16, 14)
-            setBackgroundColor(panel)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        }
-        root.addView(inviteCodeInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10 })
-
-        val join = actionButton("JOIN BY IP", R.drawable.ic_link)
-        join.setOnClickListener {
-            val ip = addressInput.text.toString().trim()
-            if (ip.isBlank()) Toast.makeText(this, "Enter the host phone's local IP address", Toast.LENGTH_LONG).show()
-            else connectToRoom(ip)
-        }
-        root.addView(join)
-        val meshOnlyJoin = actionButton("JOIN THROUGH MESH · INVITE CODE", R.drawable.ic_link)
-        meshOnlyJoin.setOnClickListener {
-            if (!hasAudioPermission()) {
-                requestAudioPermission()
-                return@setOnClickListener
-            }
-            val code = inviteCodeInput.text.toString().trim()
-            try {
-                RoomCrypto.fromInviteCode(code)
-                hostingRoom = false
-                WalkieTalkieService.start(this, node)
-                node.joinMeshRoom(nameInput.text.toString(), code)
-                meshToggle.isChecked = true
-                meshToggle.isEnabled = false
-                status.text = "Mesh-only joined · your IP: ${localIpv4Address()}:47892 · connect to any mesh peer"
-            } catch (e: IllegalArgumentException) {
-                Toast.makeText(this, e.message ?: "Invalid invite code", Toast.LENGTH_LONG).show()
+        val nav=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER; setPadding(4,5,4,7); setBackgroundColor(Color.rgb(12,20,32)) }
+        val pageViews=listOf(home,connect,mesh,calls)
+        val labels=listOf("HOME","CONNECT","MESH","CALLS")
+        val icons=listOf(R.drawable.ic_radio,R.drawable.ic_link,R.drawable.ic_wifi_direct,R.drawable.ic_call)
+        fun showPage(index:Int) {
+            pageViews.forEachIndexed { i,v -> v.visibility=if(i==index) android.view.View.VISIBLE else android.view.View.GONE }
+            scroll.scrollTo(0,0)
+            for(i in 0 until nav.childCount) (nav.getChildAt(i) as? TextView)?.apply {
+                setTextColor(if(i==index) accent else Color.rgb(142,160,178))
+                background=if(i==index) android.graphics.drawable.GradientDrawable().apply { cornerRadius=13f*resources.displayMetrics.density; setColor(Color.rgb(20,42,53)) } else android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             }
         }
-        root.addView(meshOnlyJoin, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
-
-        val scan = actionButton("FIND NEARBY CHANNELS", R.drawable.ic_search)
-        scan.setOnClickListener {
-            discovered.clear()
-            discoveredContainer.removeAllViews()
-            discovery.startScanning()
+        labels.forEachIndexed { i,label ->
+            nav.addView(TextView(this).apply {
+                text=label; textSize=9f; gravity=Gravity.CENTER; setTextColor(if(i==0) accent else Color.rgb(142,160,178)); setPadding(2,8,2,7)
+                setCompoundDrawablesWithIntrinsicBounds(0,icons[i],0,0); compoundDrawablePadding=4
+                setOnClickListener { showPage(i) }
+            },LinearLayout.LayoutParams(0,-2,1f))
         }
-        root.addView(scan, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
-        discoveredContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(discoveredContainer)
-        root.addView(TextView(this).apply {
-            text = "Discovery depends on local Wi-Fi broadcast support. If no room appears, use the host IP."
-            textSize = 11f
-            setTextColor(Color.GRAY)
-            setPadding(0, 8, 0, 0)
-        })
-
-        root.addView(sectionTitle("PUSH TO TALK"))
-        talkButton = Button(this).apply {
-            setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_mic, 0, 0, 0)
-            compoundDrawablePadding = 12
-            text = "HOLD TO TRANSMIT"
-            textSize = 15f
-            letterSpacing = 0.08f
-            setTextColor(bg)
-            setBackgroundColor(accent)
-            isAllCaps = false
-            minHeight = 76
-            isEnabled = false
-            alpha = 0.45f
-            setOnTouchListener { _, event ->
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        if (node.isReady() && hasAudioPermission()) {
-                            node.startTalking()
-                            text = "REQUESTING CHANNEL…"
-                        } else Toast.makeText(this@MainActivity, "Connect to a channel first", Toast.LENGTH_SHORT).show()
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        node.stopTalking()
-                        text = "HOLD TO TRANSMIT"
-                        true
-                    }
-                    else -> true
-                }
-            }
-        }
-        root.addView(talkButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10 })
-        endCallButton = actionButton("END PRIVATE CALL", R.drawable.ic_call_end)
-        endCallButton.visibility = android.view.View.GONE
-        endCallButton.setOnClickListener { node.endPrivateCall(); endCallButton.visibility = android.view.View.GONE }
-        root.addView(endCallButton)
-
-        root.addView(TextView(this).apply {
-            text = "DISCONNECT"
-            gravity = Gravity.CENTER
-            textSize = 12f
-            setTextColor(Color.LTGRAY)
-            setPadding(16, 22, 16, 12)
-            setOnClickListener {
-                node.stop()
-                WalkieTalkieService.stop(this@MainActivity)
-                wifiDirect.removeGroup()
-                discovery.stopAdvertising()
-                status.text = "Disconnected"
-                talkButton.isEnabled = false
-                talkButton.alpha = 0.45f
-                talkButton.text = "HOLD TO TRANSMIT"
-                rosterText.text = "No members connected"
-                speakerText.text = "Channel is free"
-            }
-        })
-        root.addView(TextView(this).apply {
-            text = "Configured room limit: ${LocalVoiceNode.MAX_ROOM_MEMBERS} devices including host. Real-world capacity still needs testing."
-            textSize = 11f
-            setTextColor(Color.GRAY)
-            setPadding(0, 12, 0, 0)
-        })
+        root.addView(nav,LinearLayout.LayoutParams(-1,-2))
+        showPage(0)
         setContentView(root)
     }
+
+    private fun Int.toDp(): Int = (this * resources.displayMetrics.density).toInt()
 
     private fun showWifiDirectPeers(peers: List<WifiP2pDevice>) {
         wifiDirectContainer.removeAllViews()
