@@ -97,6 +97,7 @@ class LocalVoiceNode(
     @Volatile private var pendingCaller = ""
 
     fun isReady(): Boolean = ready.get()
+    fun isHostingRoom(): Boolean = hosting
     fun currentRoomName(): String = roomName
 
     /** Start a host-routed one-to-one private voice session with a room member. */
