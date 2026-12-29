@@ -234,7 +234,7 @@ class LocalVoiceNode(
                     val socket = socketServer.accept()
                     socket.tcpNoDelay = true
                     socket.soTimeout = 10_000
-                    if (peers.size >= MAX_ROOM_MEMBERS - 1) {
+                    if (meshMembers.size >= MAX_ROOM_MEMBERS - 1) {
                         try {
                             val out = DataOutputStream(socket.getOutputStream())
                             out.writeInt(REJECT)
@@ -477,6 +477,7 @@ class LocalVoiceNode(
                 }
                 MESH_JOIN -> {
                     if (!hosting) return
+                    if (meshMembers.size >= MAX_ROOM_MEMBERS - 1 && originId !in meshMembers) return
                     val requested = input.readUTF().take(24).ifBlank { "Guest" }
                     val tcpMember = peers.firstOrNull { it.joined && it.meshNodeId == originId }
                     val assigned = tcpMember?.name ?: run {
@@ -564,7 +565,6 @@ class LocalVoiceNode(
         if (!hosting) return
         val entries = LinkedHashMap<String, String>()
         entries["host"] = "Host"
-        peers.filter { it.joined }.forEach { entries["tcp:${it.name}"] = it.name }
         meshMembers.forEach { (id, name) -> entries[id] = name }
         val names = entries.values.distinct().take(MAX_ROOM_MEMBERS)
         meshRoster = names
@@ -781,6 +781,10 @@ class LocalVoiceNode(
                         val clientSupportsOpus = packetInput.readBoolean()
                         val meshNodeId = packetInput.readUTF()
                         require(meshNodeId.matches(Regex("^[0-9a-f]{16}$"))) { "Invalid mesh node identity" }
+                        if (meshMembers.size >= MAX_ROOM_MEMBERS - 1 && meshNodeId !in meshMembers) {
+                            synchronized(peer.output) { peer.output.writeInt(REJECT); peer.output.writeUTF("Room is full"); peer.output.flush() }
+                            throw IllegalStateException("Room is full")
+                        }
                         peer.meshNodeId = meshNodeId
                         val hostCrypto = roomCrypto ?: throw IllegalStateException("Room key unavailable")
                         val challenge = hostCrypto.newChallenge()
