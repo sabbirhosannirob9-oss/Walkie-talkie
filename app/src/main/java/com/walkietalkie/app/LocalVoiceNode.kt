@@ -750,6 +750,7 @@ class LocalVoiceNode(
                         if (isHost) continue
                         roomName = packetInput.readUTF()
                         peer.useOpus = packetInput.readBoolean()
+                        displayName = packetInput.readUTF()
                         ready.set(true)
                         statusListener("Joined $roomName")
                     }
@@ -850,6 +851,7 @@ class LocalVoiceNode(
             writeEncryptedControl(peer, ROOM_INFO) {
                 it.writeUTF(roomName)
                 it.writeBoolean(peer.useOpus)
+                it.writeUTF(peer.name)
             }
         } catch (_: Exception) { removePeer(peer) }
     }
