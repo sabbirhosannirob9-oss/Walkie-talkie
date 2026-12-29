@@ -192,7 +192,7 @@ internal class MeshOverlayTransport(
                     val firstDelivery = delivered.add(id)
                     if (delivered.size > 4096) delivered.firstOrNull()?.let(delivered::remove)
                     val forward = router.shouldForward(packet, peer.id)
-                    if (firstDelivery) onMessage(packet.payload, packet.originId)
+                    if (firstDelivery && packet.originId != localId) onMessage(packet.payload, packet.originId)
                     if (forward) {
                         val next = packet.forwarded()?.encode() ?: continue
                         peers.values.filter { it.id != peer.id }.forEach { send(it, next) }
