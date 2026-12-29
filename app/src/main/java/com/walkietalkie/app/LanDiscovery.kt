@@ -40,9 +40,10 @@ class LanDiscovery(
         advertiserThread = Thread {
             var socket: DatagramSocket? = null
             try {
-                socket = DatagramSocket()
-                socket.broadcast = true
-                advertiser = socket
+                val activeSocket = DatagramSocket()
+                socket = activeSocket
+                activeSocket.broadcast = true
+                advertiser = activeSocket
                 val safeName = Base64.encodeToString(
                     roomName.toByteArray(Charsets.UTF_8),
                     Base64.NO_WRAP or Base64.URL_SAFE
@@ -51,7 +52,7 @@ class LanDiscovery(
                 val target = InetAddress.getByName("255.255.255.255")
                 while (advertising.get()) {
                     val packet = DatagramPacket(payload, payload.size, target, DISCOVERY_PORT)
-                    socket.send(packet)
+                    activeSocket.send(packet)
                     Thread.sleep(1800)
                 }
             } catch (e: Exception) {
@@ -73,18 +74,19 @@ class LanDiscovery(
         scannerThread = Thread {
             var socket: DatagramSocket? = null
             try {
-                socket = DatagramSocket(null)
-                socket.reuseAddress = true
-                socket.broadcast = true
-                socket.soTimeout = 1200
-                socket.bind(InetSocketAddress(DISCOVERY_PORT))
-                scanner = socket
+                val activeSocket = DatagramSocket(null)
+                socket = activeSocket
+                activeSocket.reuseAddress = true
+                activeSocket.broadcast = true
+                activeSocket.soTimeout = 1200
+                activeSocket.bind(InetSocketAddress(DISCOVERY_PORT))
+                scanner = activeSocket
                 onStatus("Searching for nearby channels…")
                 val buffer = ByteArray(1024)
                 while (scanning.get()) {
                     try {
                         val packet = DatagramPacket(buffer, buffer.size)
-                        socket.receive(packet)
+                        activeSocket.receive(packet)
                         val raw = String(packet.data, packet.offset, packet.length, Charsets.UTF_8)
                         val parts = raw.split("|", limit = 4)
                         if (parts.size != 4 || parts[0] != PROTOCOL || parts[1] != VERSION) continue
