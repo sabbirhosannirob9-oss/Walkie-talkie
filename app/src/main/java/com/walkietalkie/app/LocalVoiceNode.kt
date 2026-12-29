@@ -134,6 +134,7 @@ class LocalVoiceNode(
     fun currentRoomName(): String = roomName
     fun currentInviteCode(): String = RoomCrypto.formatInviteCode(inviteCode)
     fun connectMeshPeer(ip: String) = meshTransport.connect(ip)
+    fun meshNodeId(): String = meshTransport.nodeId()
     fun meshPeerCount(): Int = meshTransport.peerCount()
     fun setMeshAudioEnabled(enabled: Boolean) {
         val active = enabled || meshOnly
