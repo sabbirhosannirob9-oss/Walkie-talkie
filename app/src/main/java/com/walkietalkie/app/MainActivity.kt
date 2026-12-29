@@ -329,14 +329,17 @@ class MainActivity : Activity() {
         meshToggle.isChecked=node.isMeshAudioEnabled(); meshToggle.isEnabled=!node.isMeshOnly(); mesh.addView(meshToggle)
         meshStatusText=TextView(this).apply { text="Mesh relay idle · join a channel first"; textSize=12f; setTextColor(accent); setPadding(3,7,3,7) }; mesh.addView(meshStatusText)
         card(mesh,"HOW IT WORKS · AUDIO","Host mesh audio চালু করবে। কথা বলা ও শোনার সব সদস্যকে mesh-এ যুক্ত থাকতে হবে। Host-ই কথা বলার পালা নিয়ন্ত্রণ করে।")
-        action(mesh,"JOIN WITH MESH INVITE CODE",R.drawable.ic_link) {
+        action(mesh,"JOIN OPEN MESH CHANNEL",R.drawable.ic_link) {
             if(!hasAudioPermission()) requestAudioPermission() else {
-                val code=inviteCodeInput.text.toString().trim()
-                try { RoomCrypto.fromInviteCode(code); hostingRoom=false; WalkieTalkieService.start(this,node); node.joinMeshRoom(nameInput.text.toString(),code); meshToggle.isChecked=true; meshToggle.isEnabled=false; status.text="Mesh-only joined · IP: "+localIpv4Address()+":47892" }
-                catch(e:IllegalArgumentException) { Toast.makeText(this,e.message ?: "Invalid invite code",Toast.LENGTH_LONG).show() }
+                hostingRoom=false
+                WalkieTalkieService.start(this,node)
+                node.joinMeshRoom(nameInput.text.toString(),"")
+                meshToggle.isChecked=true
+                meshToggle.isEnabled=false
+                status.text="Open mesh channel · connect to a nearby mesh peer"
             }
         }
-        card(mesh,"HOW IT WORKS · MESH JOIN","Connect পেজে পাওয়া invite code এখানে ব্যবহার করুন। এরপর কাছের অন্তত একটি mesh peer-এ যুক্ত হন। Mesh-only সদস্যদের private call এখনো সমর্থিত নয়।")
+        card(mesh,"HOW IT WORKS · MESH JOIN","ইনভাইট কোড লাগবে না। Nearby mesh peer খুঁজে তার সঙ্গে যুক্ত হন। Mesh relay চালু রাখতে অংশগ্রহণকারী ফোনগুলোকে কাছাকাছি ও একই স্থানীয় নেটওয়ার্কে থাকতে হবে। Mesh-only সদস্যদের private call এখনো সমর্থিত নয়।")
         pages.addView(mesh)
 
         val calls=page("Private calls","Have a one-to-one conversation inside your channel.")
