@@ -598,7 +598,7 @@ class LocalVoiceNode(
                         if (!validSize) throw IllegalStateException("Invalid encrypted audio frame")
                         val encryptedPayload = ByteArray(size)
                         peer.input.readFully(encryptedPayload)
-                        val payload = (if (isHost) peer.crypto else roomCrypto)?.decrypt(encryptedPayload)
+                        val payload = (if (isHost) peer.crypto else roomCrypto)?.decrypt(encryptedPayload, type)
                             ?: throw IllegalStateException("Room encryption is not initialized")
                         if (isHost) {
                             if (peer.floorGranted && currentSpeaker == peer.name) {
