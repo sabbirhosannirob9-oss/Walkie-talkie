@@ -225,13 +225,13 @@ internal class MeshOverlayTransport(
         } else {
             return
         }
-        peer.outbound.offer(frame)
+        peer.outboundQueue.offer(frame)
     }
 
     private fun writeLoop(peer: Peer) {
         try {
             while (running.get() && !peer.socket.isClosed) {
-                val frame = peer.outbound.poll(500, TimeUnit.MILLISECONDS) ?: continue
+                val frame = peer.outboundQueue.poll(500, TimeUnit.MILLISECONDS) ?: continue
                 val encrypted = peer.crypto.encrypt(frame.packet, ENCRYPTED_MESH_PACKET)
                 synchronized(peer.output) {
                     peer.output.writeInt(encrypted.size)
