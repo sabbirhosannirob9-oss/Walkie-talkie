@@ -18,6 +18,8 @@ class RoomCryptoTest {
         val joinSession = joiner.sessionFor(challenge)
         val voiceFrame = ByteArray(1280) { (it * 31).toByte() }
         assertArrayEquals(voiceFrame, joinSession.decrypt(hostSession.encrypt(voiceFrame, 18), 18))
+        val control = "PRIVATE_CALL_ACCEPT".toByteArray(Charsets.UTF_8)
+        assertArrayEquals(control, joinSession.decrypt(hostSession.encrypt(control, 22), 22))
     }
 
     @Test
