@@ -29,7 +29,7 @@ class LocalVoiceNode(
 ) {
     companion object {
         private const val PORT = 47890
-        private const val PROTOCOL_VERSION = 4
+        private const val PROTOCOL_VERSION = 5
         private const val AUTH_CHALLENGE = 20
         private const val AUTH_OK = 21
         private const val ENCRYPTED_CONTROL = 22
@@ -281,6 +281,7 @@ class LocalVoiceNode(
                     peer.output.writeInt(PROTOCOL_VERSION)
                     peer.output.writeUTF(displayName)
                     peer.output.writeBoolean(opusCodec.isAvailable)
+                    peer.output.writeUTF(meshTransport.nodeId())
                     peer.output.flush()
                 }
                 val sessionCrypto = authenticateClient(peer, clientCrypto)
@@ -477,14 +478,18 @@ class LocalVoiceNode(
                 MESH_JOIN -> {
                     if (!hosting) return
                     val requested = input.readUTF().take(24).ifBlank { "Guest" }
-                    val used = meshMembers.filterKeys { it != originId }.values.toSet() +
-                        peers.filter { it.joined }.map { it.name }.toSet() + "Host"
-                    var assigned = requested
-                    var suffix = 2
-                    while (assigned in used) {
-                        val ending = " ($suffix)"
-                        assigned = requested.take(24 - ending.length) + ending
-                        suffix++
+                    val tcpMember = peers.firstOrNull { it.joined && it.meshNodeId == originId }
+                    val assigned = tcpMember?.name ?: run {
+                        val used = meshMembers.filterKeys { it != originId }.values.toSet() +
+                            peers.filter { it.joined }.map { it.name }.toSet() + "Host"
+                        var candidate = requested
+                        var suffix = 2
+                        while (candidate in used) {
+                            val ending = " ($suffix)"
+                            candidate = requested.take(24 - ending.length) + ending
+                            suffix++
+                        }
+                        candidate
                     }
                     meshMembers[originId] = assigned
                     broadcastMeshRoster()
@@ -774,6 +779,9 @@ class LocalVoiceNode(
                         }
                         val requestedName = packetInput.readUTF().trim().take(24).ifBlank { "Guest" }
                         val clientSupportsOpus = packetInput.readBoolean()
+                        val meshNodeId = packetInput.readUTF()
+                        require(meshNodeId.matches(Regex("^[0-9a-f]{16}$"))) { "Invalid mesh node identity" }
+                        peer.meshNodeId = meshNodeId
                         val hostCrypto = roomCrypto ?: throw IllegalStateException("Room key unavailable")
                         val challenge = hostCrypto.newChallenge()
                         synchronized(peer.output) {
@@ -808,6 +816,7 @@ class LocalVoiceNode(
                             suffix++
                         }
                         peer.name = candidate
+                        meshMembers[meshNodeId] = candidate
                         peer.joined = true
                         peers.add(peer)
                         synchronized(floorLock) {
@@ -1169,6 +1178,7 @@ class LocalVoiceNode(
         @Volatile var useOpus: Boolean = false
         @Volatile var opusDecoder: OpusAudioCodec? = null
         @Volatile var name: String = "Guest"
+        @Volatile var meshNodeId: String = ""
         @Volatile var joined: Boolean = false
         @Volatile var floorGranted: Boolean = false
     }
