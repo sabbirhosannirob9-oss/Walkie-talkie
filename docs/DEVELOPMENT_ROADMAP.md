@@ -1,38 +1,34 @@
 # Walkie-talkie development roadmap
 
-This file is the implementation checklist and source of truth for the staged build.
-
 ## Product target
 - Native Android app; minimum Android 6.0 (API 23).
 - Internet-free local voice over reachable Wi-Fi/hotspot, then Wi-Fi Direct.
 - Private one-to-one voice sessions and named group channels.
-- Target capacity: 50 room members including host, subject to real-device load tests.
-- Multi-hop mesh is a later, separate feature; range is never unlimited and every relay needs power and a working link.
+- Configured room limit: 50 devices including host; actual capacity requires real-device load tests.
+- Multi-hop mesh is a separate future feature; range is never unlimited.
 
 ## Phases
-
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Stabilize LAN transport, connection lifecycle, audio resource handling and room limits | In progress |
-| 2 | Nearby device discovery and host address discovery | Implemented (LAN broadcast; device testing pending) |
-| 3 | Channel creation, join/leave, member roster and channel identity | Planned |
-| 4 | Push-to-talk floor control: one active speaker, queue and priority | Planned |
+| 1 | Stabilize LAN transport, connection lifecycle, audio resources and room limits | Code updated; CI/device verification pending |
+| 2 | Nearby device discovery and host address discovery | LAN broadcast implemented; device verification pending |
+| 3 | Channel identity, join/leave and member roster | Basic implementation added; CI/device verification pending |
+| 4 | Push-to-talk floor control: one active speaker | Host-authoritative grant/release added; CI/device verification pending |
 | 5 | Private one-to-one voice calls | Planned |
-| 6 | Opus voice codec, jitter buffer, echo/noise handling and reconnect | Planned |
+| 6 | Opus codec, jitter buffer, echo/noise handling and reconnect | Planned |
 | 7 | Wi-Fi Direct discovery and peer connections | Planned |
-| 8 | Secure multi-hop mesh relay with hop limits, duplicate suppression and route expiry | Planned |
+| 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Planned |
 | 9 | Pairing, identity, encrypted sessions and replay protection | Planned |
 | 10 | Android foreground service and screen-off/background operation | Planned |
 | 11 | Premium responsive UI, accessibility and localization | Planned |
-| 12 | Multi-device tests, performance tuning, release build and APK artifact | Planned |
+| 12 | Multi-device tests, performance tuning, release build and APK | Planned |
 
-## Current implementation notes
-- Phase 1 now rejects room joins beyond the configured 50-member target, including the host.
-- Microphone and playback objects are checked and released more defensively.
-- Push-to-talk is disabled until the host socket is ready or a client is connected.
-- Host address display is best-effort; hotspot manufacturers use different subnets and may isolate clients.
-- The current audio protocol is raw 16 kHz mono PCM over TCP. It has no speaker arbitration yet; simultaneous speakers can overlap. Phase 4 must replace this with explicit floor control.
-- Phase 2 adds UDP broadcast room discovery on the local LAN, with manual IP as fallback. Discovery can be blocked by hotspot client isolation/AP settings and needs real-device verification.\n- The current network is host-and-spoke only. No Wi-Fi Direct or multi-hop mesh exists yet.
+## Current technical limits
+- The current transport is host-and-spoke TCP with raw 16 kHz mono PCM. No multi-hop mesh exists.
+- UDP broadcast discovery may be blocked by hotspot/AP client isolation.
+- The host controls the speaker floor; clients request permission before sending voice. This is a simple first-come grant, not a priority queue.
+- The 50-device cap is only a configured admission limit, not a tested performance guarantee.
+- The room protocol changed; all phones must run the same app version to communicate.
 
 ## Verification policy
-A phase is marked complete only after its code is committed and the Android CI build passes. Features that require physical phones (hotspot reachability, audio quality, 50-member load, Wi-Fi Direct and mesh) must also be tested on real devices before being described as verified.
+A phase is complete only after code is committed and Android CI passes. Hotspot reachability, audio behavior, concurrency and capacity require physical-device tests.
