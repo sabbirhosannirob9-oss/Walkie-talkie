@@ -17,7 +17,7 @@
 | 5 | Private one-to-one voice calls | Host-routed full-duplex signaling/audio added; CI and multi-device tests pending |
 | 6 | Opus voice compression, bounded playback queue, echo/noise processing and audio tuning | 16 kHz mono Opus VOIP codec, per-peer negotiation and PCM fallback wired for room/private audio; exact 40 ms capture framing and protocol version check added; codec unit/CI/device quality tests pending |
 | 7 | Wi-Fi Direct discovery and peer connections | Initial controller/UI added: create group, discover peers, connect selected peer and route TCP voice through group owner; Android 6–12 discovery now checks that Location services are enabled; CI and multi-device verification pending |
-| 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Encrypted TCP peer overlay on port 47892, manual neighbor connection, UDP nearby-peer discovery on port 47893, 8-hop broadcast forwarding, duplicate suppression and multi-hop integration test added; PTT requests/grants and audio traverse the mesh overlay; host remains the floor arbiter, while network reachability and real-device validation remain outstanding |
+| 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Encrypted TCP peer overlay on port 47892, manual neighbor connection, UDP nearby-peer discovery on port 47893, 5-second mesh presence heartbeats and 20-second stale-member expiry, 8-hop broadcast forwarding, duplicate suppression and multi-hop integration test added; PTT requests/grants and audio traverse the mesh overlay; host remains the floor arbiter, while network reachability and real-device validation remain outstanding |
 | 9 | Pairing, identity, encrypted sessions and replay protection | 128-bit invite-code challenge-response, domain-separated proof/session keys, per-connection AES-GCM audio/control encryption, authenticated packet types and monotonic anti-replay counters added; device identity verification and end-to-end encryption remain planned |
 | 10 | Android foreground service and screen-off/background operation | Microphone foreground service added; Activity can reattach to the service-owned voice node after reopening; CI and physical screen-off tests pending |
 | 11 | Premium responsive UI, accessibility and localization | Original SVG brand source plus native VectorDrawable icons added for Wi-Fi Direct, search, host/radio, join, private call, call end and PTT microphone; broader UI/accessibility/localization work planned |
@@ -74,3 +74,10 @@ A phase is complete only after code is committed and Android CI passes. Hotspot 
 - Discovery never broadcasts the invite secret and never auto-connects. The user taps a discovered peer; the existing encrypted invite-code handshake still authenticates the mesh link.
 - Discovery runs while the app UI is active. It stops scanning/advertising when the Activity pauses and restarts advertising on resume if a channel remains active. Manual IP entry remains available when broadcasts are blocked.
 - Physical tests are still required across Android versions, Wi-Fi hotspots and Wi-Fi Direct networks.
+
+
+## Mesh membership liveness
+- Mesh-enabled clients (including mesh-only participants) re-announce their node ID and display name every 5 seconds over the mesh overlay.
+- The host refreshes the member lease on each announcement and removes mesh-only entries after 20 seconds without a heartbeat, then updates the speaker state and room roster.
+- A node that is still connected as a direct TCP room member is not removed by mesh lease expiry; the direct room connection remains authoritative for that member.
+- The expiry is best-effort and depends on mesh routing. Physical multi-device tests are still required to tune the timeout and verify that temporary radio loss does not cause unwanted removals.
