@@ -16,6 +16,8 @@ Native Kotlin Android app for internet-free voice communication over a reachable
 - Host relays accepted voice frames to connected room members.
 - Bounded PCM playback queue separates socket receive work from audio output writes.
 - An Android microphone foreground service owns an active voice node so a connected room can continue while the app UI is backgrounded or the screen is off; Android displays an ongoing low-importance notification.
+- Reopening the app reattaches the UI callbacks to the service-owned voice node rather than creating a second connection.
+- Initial Wi-Fi Direct support: create a P2P group, discover nearby P2P devices, select a peer, and connect the existing TCP voice room through the group-owner address.
 - Configured room admission cap: 50 devices including host. This is not a measured performance guarantee.
 
 ## Quick test
@@ -26,7 +28,7 @@ Native Kotlin Android app for internet-free voice communication over a reachable
 5. Hold **Hold to Transmit**. The host controls the speaking turn; another participant must wait until the current speaker releases it.
 
 ## Important limitations
-- This is a host-and-spoke local network, not a mesh network.
+- This is a host-and-spoke local network, not a mesh network. Wi-Fi Direct group creation/discovery is being added, but multi-hop forwarding is not implemented.
 - UDP discovery depends on hotspot/router broadcast behavior and may not work when client isolation is enabled.
 - The current voice transport is raw 16 kHz mono PCM over TCP. A small bounded playback queue now limits latency buildup, but Opus compression, adaptive jitter handling and real-device audio tuning are still needed.
 - Floor control is a basic first-come grant. There is no queue or priority system.
