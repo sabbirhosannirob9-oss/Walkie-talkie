@@ -2,6 +2,9 @@
 
 Native Kotlin Android app for internet-free voice communication over a reachable local Wi-Fi/hotspot network.
 
+## Branding
+- Original Walkie Talkie brand icon is maintained as `app/src/main/assets/walkie_icon.svg` and rendered natively through an Android Vector Drawable for the launcher and main screen.
+
 ## Current features in the code
 - Host a local TCP voice channel.
 - Discover channels using LAN UDP broadcast, where the access point permits it.
@@ -26,7 +29,7 @@ Native Kotlin Android app for internet-free voice communication over a reachable
 - UDP discovery depends on hotspot/router broadcast behavior and may not work when client isolation is enabled.
 - The current voice transport is raw 16 kHz mono PCM over TCP. A small bounded playback queue now limits latency buildup, but Opus compression, adaptive jitter handling and real-device audio tuning are still needed.
 - Floor control is a basic first-come grant. There is no queue or priority system.
-- Private calls are limited to members of the same local room and are not encrypted yet. Android echo/noise effects are device-dependent.
+- Private calls are limited to members of the same local room and are not encrypted yet. Duplicate display names are automatically disambiguated in the room roster. Android echo/noise effects are device-dependent.
 - The 50-member cap only limits admission in code. Reliable voice for 50 phones has not been tested.
 - All participants must use compatible versions of this app because the room protocol is versioned by app release, not negotiated dynamically.
 
