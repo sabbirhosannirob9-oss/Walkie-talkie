@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private lateinit var endCallButton: Button
     private lateinit var speakerText: TextView
     private lateinit var addressInput: EditText
+    private lateinit var inviteCodeInput: EditText
     private val roomName = "OPEN CHANNEL"
     private var hostingRoom = false
     private val discovered = LinkedHashMap<String, LanDiscovery.DiscoveredRoom>()
@@ -57,7 +58,7 @@ class MainActivity : Activity() {
                             hostingRoom = true
                             WalkieTalkieService.start(this, node)
                             node.startHost(roomName)
-                            status.text = "Wi-Fi Direct group ready · starting channel"
+                            status.text = "Wi-Fi Direct group ready · invite ${node.currentInviteCode()}"
                         } else if (ownerAddress.isNotBlank()) {
                             connectToRoom(ownerAddress)
                         } else status.text = "Wi-Fi Direct connected, but host address is unavailable"
@@ -194,7 +195,7 @@ class MainActivity : Activity() {
                 hostingRoom = true
                 WalkieTalkieService.start(this, node)
                 node.startHost(roomName)
-                status.text = "Starting channel… Host IP: ${localIpv4Address()}"
+                status.text = "Starting channel… Host IP: ${localIpv4Address()} · Invite: ${node.currentInviteCode()}"
             } else requestAudioPermission()
         }
         root.addView(host)
@@ -222,6 +223,19 @@ class MainActivity : Activity() {
             setText("Guest")
         }
         root.addView(nameInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10 })
+
+        inviteCodeInput = EditText(this).apply {
+            hint = "32-character channel invite code"
+            setHintTextColor(Color.GRAY)
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setSingleLine(true)
+            setPadding(16, 14, 16, 14)
+            setBackgroundColor(panel)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        root.addView(inviteCodeInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10 })
 
         val join = actionButton("JOIN BY IP", R.drawable.ic_link)
         join.setOnClickListener {
@@ -347,8 +361,15 @@ class MainActivity : Activity() {
         discovery.stopScanning()
         hostingRoom = false
         WalkieTalkieService.start(this, node)
-        node.joinHost(ip, port, nameInput.text.toString().trim().ifBlank { "Guest" })
-        status.text = "Connecting to $ip…"
+        val code = inviteCodeInput.text.toString().trim()
+        try {
+            RoomCrypto.fromInviteCode(code)
+        } catch (e: IllegalArgumentException) {
+            Toast.makeText(this, e.message ?: "A valid invite code is required", Toast.LENGTH_LONG).show()
+            return
+        }
+        node.joinHost(ip, port, nameInput.text.toString().trim().ifBlank { "Guest" }, code)
+        status.text = "Pairing securely with $ip…"
     }
 
     private fun handlePrivateCallEvent(event: String, person: String) {
