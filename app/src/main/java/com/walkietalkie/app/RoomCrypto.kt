@@ -33,7 +33,8 @@ internal class RoomCrypto private constructor(private val key: ByteArray) {
     @Synchronized
     fun encrypt(plain: ByteArray, packetType: Int): ByteArray {
         check(sendCounter < MAX_COUNTER) { "Audio session nonce limit reached" }
-        val nonce = localPrefix + ByteBuffer.allocate(COUNTER_BYTES).putInt(++sendCounter.toInt()).array()
+        sendCounter += 1L
+        val nonce = localPrefix + ByteBuffer.allocate(COUNTER_BYTES).putInt(sendCounter.toInt()).array()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
         cipher.updateAAD(ByteBuffer.allocate(4).putInt(packetType).array())
