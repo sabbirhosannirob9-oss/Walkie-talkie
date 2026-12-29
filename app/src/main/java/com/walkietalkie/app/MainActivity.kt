@@ -229,7 +229,7 @@ class MainActivity : Activity() {
 
         root.addView(sectionTitle("MULTI-HOP MESH RELAY"))
         val meshInfo = TextView(this).apply {
-            text = "Connect nearby phones by their local IP. Each phone can forward encrypted voice packets up to 8 hops. All members must still be connected to the same channel host for PTT permission."
+            text = "Connect nearby phones by local IP. Encrypted voice and PTT requests can cross up to 8 relay hops. A mesh-only member can join with the invite code and connect to any nearby mesh phone; one channel host controls the speaking turn."
             textSize = 12f
             setTextColor(Color.LTGRAY)
             setPadding(12, 8, 12, 12)
@@ -262,6 +262,8 @@ class MainActivity : Activity() {
                 if (enabled) Toast.makeText(this@MainActivity, "Every speaking/listening member must connect to the mesh", Toast.LENGTH_LONG).show()
             }
         }
+        meshToggle.isChecked = node.isMeshAudioEnabled()
+        meshToggle.isEnabled = !node.isMeshOnly()
         root.addView(meshToggle)
         meshStatusText = TextView(this).apply {
             text = "Mesh relay idle · connect after joining a channel"
@@ -280,7 +282,7 @@ class MainActivity : Activity() {
                 hostingRoom = true
                 WalkieTalkieService.start(this, node)
                 node.startHost(roomName)
-                status.text = "Starting channel… Host IP: ${localIpv4Address()} · Invite: ${node.currentInviteCode()}"
+                status.text = "Starting channel… Host IP: ${localIpv4Address()} · Voice 47890 · Mesh 47892 · Invite: ${node.currentInviteCode()}"
             } else requestAudioPermission()
         }
         root.addView(host)
@@ -343,7 +345,7 @@ class MainActivity : Activity() {
                 node.joinMeshRoom(nameInput.text.toString(), code)
                 meshToggle.isChecked = true
                 meshToggle.isEnabled = false
-                status.text = "Joining mesh channel · connect to a nearby mesh peer"
+                status.text = "Mesh-only joined · your IP: ${localIpv4Address()}:47892 · connect to any mesh peer"
             } catch (e: IllegalArgumentException) {
                 Toast.makeText(this, e.message ?: "Invalid invite code", Toast.LENGTH_LONG).show()
             }
