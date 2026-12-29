@@ -1110,6 +1110,7 @@ class LocalVoiceNode(
                         peer.output.writeInt(PROTOCOL_VERSION)
                         peer.output.writeUTF(displayName)
                         peer.output.writeBoolean(opusCodec.isAvailable)
+                        peer.output.writeUTF(meshTransport.nodeId())
                         peer.output.flush()
                     }
                     val sessionCrypto = authenticateClient(peer, pairingCrypto ?: throw IllegalStateException("Room key unavailable"))
