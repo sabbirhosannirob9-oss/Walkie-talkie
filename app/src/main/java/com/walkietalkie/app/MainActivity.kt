@@ -329,6 +329,26 @@ class MainActivity : Activity() {
             else connectToRoom(ip)
         }
         root.addView(join)
+        val meshOnlyJoin = actionButton("JOIN THROUGH MESH · INVITE CODE", R.drawable.ic_link)
+        meshOnlyJoin.setOnClickListener {
+            if (!hasAudioPermission()) {
+                requestAudioPermission()
+                return@setOnClickListener
+            }
+            val code = inviteCodeInput.text.toString().trim()
+            try {
+                RoomCrypto.fromInviteCode(code)
+                hostingRoom = false
+                WalkieTalkieService.start(this, node)
+                node.joinMeshRoom(nameInput.text.toString(), code)
+                meshToggle.isChecked = true
+                meshToggle.isEnabled = false
+                status.text = "Joining mesh channel · connect to a nearby mesh peer"
+            } catch (e: IllegalArgumentException) {
+                Toast.makeText(this, e.message ?: "Invalid invite code", Toast.LENGTH_LONG).show()
+            }
+        }
+        root.addView(meshOnlyJoin, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
 
         val scan = actionButton("FIND NEARBY CHANNELS", R.drawable.ic_search)
         scan.setOnClickListener {
