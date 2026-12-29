@@ -291,6 +291,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 node.stop()
                 WalkieTalkieService.stop(this@MainActivity)
+                wifiDirect.removeGroup()
                 discovery.stopAdvertising()
                 status.text = "Disconnected"
                 talkButton.isEnabled = false
