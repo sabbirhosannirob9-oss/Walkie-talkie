@@ -26,6 +26,9 @@ class MainActivity : Activity() {
     private lateinit var talkButton: Button
     private lateinit var discoveredContainer: LinearLayout
     private lateinit var rosterText: TextView
+    private lateinit var memberActions: LinearLayout
+    private lateinit var nameInput: EditText
+    private lateinit var endCallButton: Button
     private lateinit var speakerText: TextView
     private lateinit var addressInput: EditText
     private val roomName = "OPEN CHANNEL"
@@ -47,10 +50,22 @@ class MainActivity : Activity() {
                 }
             },
             onVoice = { },
+            onPrivateCallEvent = { event, person -> runOnUiThread { handlePrivateCallEvent(event, person) } },
             onRoomUpdate = { names, speaker ->
                 runOnUiThread {
-                    if (names.isNotEmpty()) rosterText.text = names.joinToString("   •   ")
-                    else if (!node.isReady()) rosterText.text = "No members connected"
+                    if (names.isNotEmpty()) {
+                        rosterText.text = names.joinToString("   •   ")
+                        memberActions.removeAllViews()
+                        names.filter { it != "Host" && it != nameInput.text.toString().trim() }
+                            .forEach { member ->
+                                val call = actionButton("PRIVATE CALL  ·  $member")
+                                call.setOnClickListener { node.requestPrivateCall(member) }
+                                memberActions.addView(call)
+                            }
+                    } else if (!node.isReady()) {
+                        rosterText.text = "No members connected"
+                        memberActions.removeAllViews()
+                    }
                     speakerText.text = if (speaker.isBlank()) "Channel is free" else "Speaking: $speaker"
                 }
             }
@@ -104,6 +119,8 @@ class MainActivity : Activity() {
             setBackgroundColor(panel)
         }
         root.addView(rosterText)
+        memberActions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(memberActions)
         speakerText = TextView(this).apply {
             text = "Channel is free"
             textSize = 12f
@@ -136,6 +153,17 @@ class MainActivity : Activity() {
                 android.text.InputType.TYPE_TEXT_VARIATION_URI
         }
         root.addView(addressInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 12 })
+
+        nameInput = EditText(this).apply {
+            hint = "Your display name"
+            setHintTextColor(Color.GRAY)
+            setTextColor(Color.WHITE)
+            setSingleLine(true)
+            setPadding(16, 12, 16, 12)
+            setBackgroundColor(panel)
+            setText("Guest")
+        }
+        root.addView(nameInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10 })
 
         val join = actionButton("JOIN BY IP")
         join.setOnClickListener {
@@ -191,6 +219,10 @@ class MainActivity : Activity() {
             }
         }
         root.addView(talkButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10 })
+        endCallButton = actionButton("END PRIVATE CALL")
+        endCallButton.visibility = android.view.View.GONE
+        endCallButton.setOnClickListener { node.endPrivateCall(); endCallButton.visibility = android.view.View.GONE }
+        root.addView(endCallButton)
 
         root.addView(TextView(this).apply {
             text = "DISCONNECT"
@@ -233,8 +265,37 @@ class MainActivity : Activity() {
             return
         }
         discovery.stopScanning()
-        node.joinHost(ip, port)
+        node.joinHost(ip, port, nameInput.text.toString().trim().ifBlank { "Guest" })
         status.text = "Connecting to $ip…"
+    }
+
+    private fun handlePrivateCallEvent(event: String, person: String) {
+        when (event) {
+            "incoming" -> {
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Incoming private call")
+                    .setMessage("$person wants to talk privately.")
+                    .setPositiveButton("ACCEPT") { _, _ -> node.respondToPrivateCall(true) }
+                    .setNegativeButton("REJECT") { _, _ -> node.respondToPrivateCall(false) }
+                    .setOnCancelListener { node.respondToPrivateCall(false) }
+                    .show()
+            }
+            "outgoing" -> status.text = "Calling $person… waiting for acceptance"
+            "active" -> {
+                status.text = "Private call connected"
+                endCallButton.visibility = android.view.View.VISIBLE
+                Toast.makeText(this, "Private call connected with $person", Toast.LENGTH_SHORT).show()
+            }
+            "rejected" -> {
+                status.text = "Private call was rejected"
+                endCallButton.visibility = android.view.View.GONE
+            }
+            "ended" -> {
+                status.text = "Private call ended"
+                endCallButton.visibility = android.view.View.GONE
+            }
+            "error" -> Toast.makeText(this, person, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun localIpv4Address(): String {
