@@ -173,13 +173,13 @@ class MainActivity : Activity() {
         root.addView(sectionTitle("WI-FI DIRECT · NO ROUTER REQUIRED"))
         val p2pHost = actionButton("CREATE WI-FI DIRECT GROUP")
         p2pHost.setOnClickListener {
-            if (hasAudioPermission()) wifiDirect.createGroup() else requestAudioPermission()
+            if (hasAudioPermission() && hasWifiDirectPermission()) wifiDirect.createGroup() else requestAudioPermission()
         }
         root.addView(p2pHost)
         val p2pScan = actionButton("FIND WI-FI DIRECT DEVICES")
         p2pScan.setOnClickListener {
             wifiDirectContainer.removeAllViews()
-            wifiDirect.discover()
+            if (hasWifiDirectPermission()) wifiDirect.discover() else requestAudioPermission()
         }
         root.addView(p2pScan, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
         wifiDirectContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -404,6 +404,16 @@ class MainActivity : Activity() {
         setTextColor(Color.WHITE)
         setBackgroundColor(panel)
         minHeight = 50
+    }
+
+    private fun hasWifiDirectPermission(): Boolean {
+        val permission = if (Build.VERSION.SDK_INT >= 33) {
+            Manifest.permission.NEARBY_WIFI_DEVICES
+        } else {
+            Manifest.permission.ACCESS_FINE_LOCATION
+        }
+        return Build.VERSION.SDK_INT < 23 ||
+            checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun hasAudioPermission(): Boolean =
