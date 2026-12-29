@@ -54,6 +54,8 @@ class MainActivity : Activity() {
     private val discoveredMeshPeers = LinkedHashMap<String, MeshPeerDiscovery.DiscoveredPeer>()
     private val roomName = "OPEN CHANNEL"
     private var hostingRoom = false
+    @Volatile private var pendingChatHostIp = ""
+    @Volatile private var chatSessionStarted = false
     private val discovered = LinkedHashMap<String, LanDiscovery.DiscoveredRoom>()
     private val memberNicknames = LinkedHashMap<String, String>()
     private val nicknamePrefs by lazy { getSharedPreferences("member_nicknames", MODE_PRIVATE) }
@@ -84,7 +86,6 @@ class MainActivity : Activity() {
                             hostingRoom = true
                             WalkieTalkieService.start(this, node)
                             node.startHost(roomName)
-                            chatTransport.startHost(nameInput.text.toString().trim().ifBlank { "Host" })
                             status.text = "Wi-Fi Direct group ready · invite ${node.currentInviteCode()}"
                         } else if (ownerAddress.isNotBlank()) {
                             connectToRoom(ownerAddress)
@@ -105,7 +106,14 @@ class MainActivity : Activity() {
         node.updateCallbacks(
             onStatus = { message ->
                 if (message.startsWith("Hosting ")) discovery.startAdvertising(roomName)
-                if (node.isReady()) meshDiscovery.startAdvertising(node.meshNodeId())
+                if (node.isReady()) {
+                    meshDiscovery.startAdvertising(node.meshNodeId())
+                    syncChatWithChannel()
+                } else if (message.startsWith("Connection failed:") || message.contains(" left ·")) {
+                    chatTransport.stop()
+                    chatSessionStarted = false
+                    pendingChatHostIp = ""
+                }
                 runOnUiThread {
                     status.text = message
                     if (::meshStatusText.isInitialized) {
@@ -121,6 +129,7 @@ class MainActivity : Activity() {
             onVoice = { },
             onPrivateCallEvent = { event, person -> runOnUiThread { handlePrivateCallEvent(event, person) } },
             onRoomUpdate = { names, speaker ->
+                chatTransport.updateMembers(names + if (hostingRoom) listOf("Host") else emptyList())
                 runOnUiThread {
                     if (names.isNotEmpty()) {
                         rosterText.text = names.joinToString("   •   ") { displayMemberName(it) }
@@ -281,7 +290,7 @@ class MainActivity : Activity() {
         card(connect,"HOW IT WORKS · FIND","অন্য ফোনে অ্যাপ খোলা রাখুন। তালিকায় ডিভাইস এলে নামের ওপর চাপ দিয়ে যুক্ত হন।")
         section(connect,"WI-FI / MOBILE HOTSPOT")
         action(connect,"START A CHANNEL · HOST",R.drawable.ic_radio) {
-            if(hasAudioPermission()) { discovered.clear(); discoveredContainer.removeAllViews(); hostingRoom=true; WalkieTalkieService.start(this,node); node.startHost(roomName); chatTransport.startHost(nameInput.text.toString().trim().ifBlank { "Host" }); status.text="Starting open channel · nearby phones can join" } else requestAudioPermission()
+            if(hasAudioPermission()) { discovered.clear(); discoveredContainer.removeAllViews(); hostingRoom=true; WalkieTalkieService.start(this,node); node.startHost(roomName); status.text="Starting open channel · nearby phones can join" } else requestAudioPermission()
         }
         card(connect,"HOW IT WORKS · HOST","সব ফোন একই Wi-Fi বা একটি ফোনের হটস্পটে যুক্ত করুন। একটি ফোন Host হবে। অন্য ফোনে Nearby Channels খুলে চ্যানেলের নাম চাপলেই যুক্ত হবে—IP বা invite code লাগবে না।")
         card(connect,"OPEN CHANNEL","চ্যানেল সবসময় উন্মুক্ত থাকবে। একই স্থানীয় Wi-Fi বা হটস্পটে থাকা ফোন Nearby Channels থেকে IP বা invite code ছাড়াই যুক্ত হতে পারবে।")
@@ -542,9 +551,25 @@ class MainActivity : Activity() {
         val code = ""
         val displayNameIsPublic = getSharedPreferences("channel_settings", MODE_PRIVATE).getBoolean("display_name_public", true)
         val networkDisplayName = if (displayNameIsPublic) nameInput.text.toString().trim().ifBlank { "Guest" } else "Private member"
+        pendingChatHostIp = ip
+        chatSessionStarted = false
+        chatTransport.stop()
         node.joinHost(ip, port, networkDisplayName, code)
-        chatTransport.connect(ip, nameInput.text.toString().trim().ifBlank { "Guest" })
         status.text = "Joining open channel…"
+    }
+
+    private fun syncChatWithChannel() {
+        if (!node.isReady() || chatSessionStarted || node.isMeshOnly()) return
+        if (hostingRoom || node.isHostingRoom()) {
+            chatSessionStarted = true
+            chatTransport.updateMembers(listOf("Host"))
+            chatTransport.startHost("Host")
+        } else {
+            val host = pendingChatHostIp
+            if (host.isBlank()) return
+            chatSessionStarted = true
+            chatTransport.connect(host, node.currentDisplayName())
+        }
     }
 
     private fun handlePrivateCallEvent(event: String, person: String) {
