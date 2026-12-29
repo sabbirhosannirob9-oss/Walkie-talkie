@@ -29,10 +29,11 @@ internal class MeshOverlayTransport(
     private val running = AtomicBoolean(false)
     private val executor = Executors.newCachedThreadPool()
     private val peers = ConcurrentHashMap<String, Peer>()
-    private val router = MeshRouter(newNodeId(), maxNeighbors = 16, maxRoutes = 256)
-    @Volatile private var localId = ""
+    @Volatile private var localId = newNodeId()
     @Volatile private var crypto: RoomCrypto? = null
     @Volatile private var server: ServerSocket? = null
+    private val delivered = ConcurrentHashMap.newKeySet<String>()
+    private val router = MeshRouter(localId, maxNeighbors = 16, maxRoutes = 256)
 
     fun nodeId(): String = localId
     fun peerCount(): Int = peers.size
@@ -41,7 +42,7 @@ internal class MeshOverlayTransport(
     fun start(inviteCode: String) {
         if (!running.compareAndSet(false, true)) return
         crypto = RoomCrypto.fromInviteCode(inviteCode)
-        localId = newNodeId()
+        delivered.clear()
         executor.execute {
             try {
                 val listener = ServerSocket(PORT)
@@ -181,8 +182,11 @@ internal class MeshOverlayTransport(
                 val plain = peer.crypto.decrypt(encrypted, ENCRYPTED_MESH_PACKET)
                 val packet = MeshPacket.decode(plain)
                 if (packet.destinationId == "broadcast") {
+                    val id = packet.packetId.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                    val firstDelivery = delivered.add(id)
+                    if (delivered.size > 4096) delivered.clear()
                     val forward = router.shouldForward(packet, peer.id)
-                    onMessage(packet.payload, packet.originId)
+                    if (firstDelivery) onMessage(packet.payload, packet.originId)
                     if (forward) {
                         val next = packet.forwarded()?.encode() ?: continue
                         peers.values.filter { it.id != peer.id }.forEach { send(it, next) }
