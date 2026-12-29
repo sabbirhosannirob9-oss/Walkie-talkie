@@ -90,7 +90,7 @@ internal class MeshOverlayTransport(
             payload = payload
         )
         val encoded = packet.encode()
-        val control = payload[0].toInt() and 0xff != 1
+        val control = (payload[0].toInt() and 0xff) != 1
         peers.values.forEach { enqueue(it, encoded, control) }
     }
 
