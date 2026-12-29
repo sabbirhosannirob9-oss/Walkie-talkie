@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     private lateinit var speakerText: TextView
     private lateinit var addressInput: EditText
     private val roomName = "OPEN CHANNEL"
+    private var hostingRoom = false
     private val discovered = LinkedHashMap<String, LanDiscovery.DiscoveredRoom>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,7 +57,7 @@ class MainActivity : Activity() {
                     if (names.isNotEmpty()) {
                         rosterText.text = names.joinToString("   •   ")
                         memberActions.removeAllViews()
-                        names.filter { it != "Host" && it != nameInput.text.toString().trim() }
+                        names.filter { it != "Host" && (hostingRoom || it != nameInput.text.toString().trim()) }
                             .forEach { member ->
                                 val call = actionButton("PRIVATE CALL  ·  $member")
                                 call.setOnClickListener { node.requestPrivateCall(member) }
@@ -135,6 +136,7 @@ class MainActivity : Activity() {
             if (hasAudioPermission()) {
                 discovered.clear()
                 discoveredContainer.removeAllViews()
+                hostingRoom = true
                 node.startHost(roomName)
                 status.text = "Starting channel… Host IP: ${localIpv4Address()}"
             } else requestAudioPermission()
@@ -265,6 +267,7 @@ class MainActivity : Activity() {
             return
         }
         discovery.stopScanning()
+        hostingRoom = false
         node.joinHost(ip, port, nameInput.text.toString().trim().ifBlank { "Guest" })
         status.text = "Connecting to $ip…"
     }
