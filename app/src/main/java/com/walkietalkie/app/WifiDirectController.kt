@@ -42,8 +42,11 @@ class WifiDirectController(
 
     fun register() {
         if (registered || manager == null) return
-        channel = manager.initialize(context, Looper.getMainLooper()) {
-            onStatus("Wi-Fi Direct connection channel lost. Reopen the feature.")
+        if (channel == null) {
+            channel = manager.initialize(context.applicationContext, Looper.getMainLooper()) {
+                channel = null
+                onStatus("Wi-Fi Direct connection channel lost. Reopen the feature.")
+            }
         }
         val filter = IntentFilter().apply {
             addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
