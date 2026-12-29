@@ -476,7 +476,7 @@ class LocalVoiceNode(
                 }
                 MESH_JOIN -> {
                     if (!hosting) return
-                    if (meshMembers.size >= MAX_ROOM_MEMBERS - 1 && originId !in meshMembers) return
+                    if (meshMembers.size >= MAX_ROOM_MEMBERS - 1 && !meshMembers.containsKey(originId)) return
                     val requested = input.readUTF().take(24).ifBlank { "Guest" }
                     val tcpMember = peers.firstOrNull { it.joined && it.meshNodeId == originId }
                     val assigned = tcpMember?.name ?: run {
@@ -782,7 +782,7 @@ class LocalVoiceNode(
                         val clientSupportsOpus = packetInput.readBoolean()
                         val meshNodeId = packetInput.readUTF()
                         require(meshNodeId.matches(Regex("^[0-9a-f]{16}$"))) { "Invalid mesh node identity" }
-                        if (meshMembers.size >= MAX_ROOM_MEMBERS - 1 && meshNodeId !in meshMembers) {
+                        if (meshMembers.size >= MAX_ROOM_MEMBERS - 1 && !meshMembers.containsKey(meshNodeId)) {
                             synchronized(peer.output) { peer.output.writeInt(REJECT); peer.output.writeUTF("Room is full"); peer.output.flush() }
                             throw IllegalStateException("Room is full")
                         }
