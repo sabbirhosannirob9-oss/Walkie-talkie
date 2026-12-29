@@ -5,6 +5,8 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.ServerSocket
@@ -30,6 +32,8 @@ class LocalVoiceNode(
         private const val PROTOCOL_VERSION = 3
         private const val AUTH_CHALLENGE = 20
         private const val AUTH_OK = 21
+        private const val ENCRYPTED_CONTROL = 22
+        private const val MAX_CONTROL_PACKET_BYTES = 8192
         private const val SAMPLE_RATE = 16000
         private const val FRAME_SAMPLES = 640
         private const val MAX_FRAME_BYTES = FRAME_SAMPLES * 2
@@ -129,11 +133,7 @@ class LocalVoiceNode(
             privateCallListener("outgoing", target.name)
         } else {
             val peer = client ?: return
-            synchronized(peer.output) {
-                peer.output.writeInt(PRIVATE_REQUEST)
-                peer.output.writeUTF(memberName)
-                peer.output.flush()
-            }
+            writeEncryptedControl(peer, PRIVATE_REQUEST) { it.writeUTF(memberName) }
             privateCallListener("outgoing", memberName)
         }
     }
@@ -457,10 +457,32 @@ class LocalVoiceNode(
     private fun readPeer(peer: Peer, isHost: Boolean) {
         try {
             while (running.get() && !peer.socket.isClosed) {
-                when (val type = peer.input.readInt()) {
+                val wireType = peer.input.readInt()
+                val packetInput: DataInputStream
+                val type: Int
+                if (wireType == ENCRYPTED_CONTROL) {
+                    val size = peer.input.readInt()
+                    if (size !in 4..MAX_CONTROL_PACKET_BYTES) throw IllegalStateException("Invalid encrypted control packet")
+                    val encrypted = ByteArray(size)
+                    peer.input.readFully(encrypted)
+                    val decoded = (if (isHost) peer.crypto else roomCrypto)?.decrypt(encrypted, ENCRYPTED_CONTROL)
+                        ?: throw IllegalStateException("Control encryption is not initialized")
+                    packetInput = DataInputStream(ByteArrayInputStream(decoded))
+                    type = packetInput.readInt()
+                } else {
+                    when (wireType) {
+                        PRIVATE_REQUEST, PRIVATE_INCOMING, PRIVATE_ACCEPT, PRIVATE_REJECT,
+                        PRIVATE_STARTED, PRIVATE_END, FLOOR_REQUEST, FLOOR_GRANTED, FLOOR_RELEASE,
+                        ROSTER, SPEAKER, ROOM_INFO ->
+                            throw IllegalStateException("Unencrypted control packet rejected")
+                    }
+                    packetInput = peer.input
+                    type = wireType
+                }
+                when (type) {
                     PRIVATE_REQUEST -> {
                         if (!isHost || !peer.joined) continue
-                        val targetName = peer.input.readUTF().take(24)
+                        val targetName = packetInput.readUTF().take(24)
                         val target = peers.firstOrNull { it.joined && it.name == targetName }
                         if (target == null || privateCaller.isNotEmpty() || privateCallActive) {
                             sendControl(peer, PRIVATE_REJECT)
@@ -473,7 +495,7 @@ class LocalVoiceNode(
                     }
                     PRIVATE_INCOMING -> {
                         if (isHost) continue
-                        pendingCaller = peer.input.readUTF().take(24)
+                        pendingCaller = packetInput.readUTF().take(24)
                         privateCallListener("incoming", pendingCaller)
                     }
                     PRIVATE_ACCEPT -> {
@@ -515,12 +537,12 @@ class LocalVoiceNode(
                     }
                     PRIVATE_AUDIO, PRIVATE_AUDIO_OPUS -> {
                         val isOpus = type == PRIVATE_AUDIO_OPUS
-                        val size = peer.input.readInt()
+                        val size = packetInput.readInt()
                         val validSize = if (isOpus) size in 29..(OpusAudioCodec.MAX_PACKET_BYTES + 28)
                             else size in 30..(MAX_FRAME_BYTES + 28)
                         if (!validSize) throw IllegalStateException("Invalid encrypted private audio frame")
                         val encryptedPayload = ByteArray(size)
-                        peer.input.readFully(encryptedPayload)
+                        packetInput.readFully(encryptedPayload)
                         val payload = (if (isHost) peer.crypto else roomCrypto)?.decrypt(encryptedPayload, type)
                             ?: throw IllegalStateException("Room encryption is not initialized")
                         val samples = if (isOpus) {
@@ -543,7 +565,7 @@ class LocalVoiceNode(
                     }
                     JOIN -> {
                         if (!isHost || peer.joined) throw IllegalStateException("Unexpected join packet")
-                        val protocolVersion = peer.input.readInt()
+                        val protocolVersion = packetInput.readInt()
                         if (protocolVersion != PROTOCOL_VERSION) {
                             synchronized(peer.output) {
                                 peer.output.writeInt(REJECT)
@@ -552,8 +574,8 @@ class LocalVoiceNode(
                             }
                             throw IllegalStateException("App version mismatch · update both devices")
                         }
-                        val requestedName = peer.input.readUTF().trim().take(24).ifBlank { "Guest" }
-                        val clientSupportsOpus = peer.input.readBoolean()
+                        val requestedName = packetInput.readUTF().trim().take(24).ifBlank { "Guest" }
+                        val clientSupportsOpus = packetInput.readBoolean()
                         val hostCrypto = roomCrypto ?: throw IllegalStateException("Room key unavailable")
                         val challenge = hostCrypto.newChallenge()
                         synchronized(peer.output) {
@@ -562,7 +584,7 @@ class LocalVoiceNode(
                             peer.output.flush()
                         }
                         val proof = ByteArray(32)
-                        peer.input.readFully(proof)
+                        packetInput.readFully(proof)
                         if (!hostCrypto.verifyProof(challenge, proof)) {
                             synchronized(peer.output) {
                                 peer.output.writeInt(REJECT)
@@ -600,12 +622,12 @@ class LocalVoiceNode(
                     }
                     AUDIO, AUDIO_OPUS -> {
                         val isOpus = type == AUDIO_OPUS
-                        val size = peer.input.readInt()
+                        val size = packetInput.readInt()
                         val validSize = if (isOpus) size in 29..(OpusAudioCodec.MAX_PACKET_BYTES + 28)
                             else size in 30..(MAX_FRAME_BYTES + 28)
                         if (!validSize) throw IllegalStateException("Invalid encrypted audio frame")
                         val encryptedPayload = ByteArray(size)
-                        peer.input.readFully(encryptedPayload)
+                        packetInput.readFully(encryptedPayload)
                         val payload = (if (isHost) peer.crypto else roomCrypto)?.decrypt(encryptedPayload, type)
                             ?: throw IllegalStateException("Room encryption is not initialized")
                         if (isHost) {
@@ -655,25 +677,25 @@ class LocalVoiceNode(
                     }
                     ROSTER -> {
                         if (isHost) continue
-                        val count = peer.input.readInt().coerceIn(1, MAX_ROOM_MEMBERS)
-                        val names = (0 until count).map { peer.input.readUTF() }
-                        val speaker = peer.input.readUTF()
+                        val count = packetInput.readInt().coerceIn(1, MAX_ROOM_MEMBERS)
+                        val names = (0 until count).map { packetInput.readUTF() }
+                        val speaker = packetInput.readUTF()
                         roomListener(names, speaker)
                     }
                     SPEAKER -> {
                         if (isHost) continue
-                        val speaker = peer.input.readUTF()
+                        val speaker = packetInput.readUTF()
                         roomListener(emptyList(), speaker)
                     }
                     ROOM_INFO -> {
                         if (isHost) continue
-                        roomName = peer.input.readUTF()
-                        peer.useOpus = peer.input.readBoolean()
+                        roomName = packetInput.readUTF()
+                        peer.useOpus = packetInput.readBoolean()
                         ready.set(true)
                         statusListener("Joined $roomName")
                     }
                     REJECT -> {
-                        val reason = peer.input.readUTF()
+                        val reason = packetInput.readUTF()
                         throw IllegalStateException(reason)
                     }
                     else -> throw IllegalStateException("Unknown packet type $type")
@@ -687,14 +709,31 @@ class LocalVoiceNode(
         }
     }
 
+    private fun writeEncryptedControl(
+        peer: Peer,
+        type: Int,
+        writePayload: (DataOutputStream) -> Unit = {}
+    ) {
+        val plainBuffer = ByteArrayOutputStream()
+        val packet = DataOutputStream(plainBuffer)
+        packet.writeInt(type)
+        writePayload(packet)
+        packet.flush()
+        val plain = plainBuffer.toByteArray()
+        require(plain.size <= MAX_CONTROL_PACKET_BYTES)
+        synchronized(peer.output) {
+            val encrypted = (peer.crypto ?: throw IllegalStateException("Peer encryption is not initialized"))
+                .encrypt(plain, ENCRYPTED_CONTROL)
+            peer.output.writeInt(ENCRYPTED_CONTROL)
+            peer.output.writeInt(encrypted.size)
+            peer.output.write(encrypted)
+            peer.output.flush()
+        }
+    }
+
     private fun sendControlWithName(peer: Peer, type: Int, name: String) {
-        try {
-            synchronized(peer.output) {
-                peer.output.writeInt(type)
-                peer.output.writeUTF(name)
-                peer.output.flush()
-            }
-        } catch (_: Exception) { removePeer(peer) }
+        try { writeEncryptedControl(peer, type) { it.writeUTF(name) } }
+        catch (_: Exception) { removePeer(peer) }
     }
 
     private fun sendPrivateAudio(peer: Peer, pcm: ByteArray, encoded: ByteArray? = null) {
@@ -711,8 +750,9 @@ class LocalVoiceNode(
             useOpus -> AUDIO_OPUS
             else -> AUDIO
         }
-        val payload = (peer.crypto ?: throw IllegalStateException("Peer encryption is not initialized")).encrypt(plainPayload, packetType)
         synchronized(peer.output) {
+            val payload = (peer.crypto ?: throw IllegalStateException("Peer encryption is not initialized"))
+                .encrypt(plainPayload, packetType)
             peer.output.writeInt(packetType)
             peer.output.writeInt(payload.size)
             peer.output.write(payload)
@@ -742,40 +782,28 @@ class LocalVoiceNode(
     }
 
     private fun sendControl(peer: Peer, type: Int) {
-        try {
-            synchronized(peer.output) {
-                peer.output.writeInt(type)
-                peer.output.flush()
-            }
-        } catch (_: Exception) { removePeer(peer) }
+        try { writeEncryptedControl(peer, type) }
+        catch (_: Exception) { removePeer(peer) }
     }
 
     private fun sendRoomInfo(peer: Peer) {
-        synchronized(peer.output) {
-            peer.output.writeInt(ROOM_INFO)
-            peer.output.writeUTF(roomName)
-            peer.output.writeBoolean(peer.useOpus)
-            peer.output.flush()
+        writeEncryptedControl(peer, ROOM_INFO) {
+            it.writeUTF(roomName)
+            it.writeBoolean(peer.useOpus)
         }
     }
 
     private fun sendRoster(peer: Peer) {
         val names = listOf("Host") + peers.filter { it.joined }.map { it.name }
-        synchronized(peer.output) {
-            peer.output.writeInt(ROSTER)
-            peer.output.writeInt(names.size)
-            names.forEach { peer.output.writeUTF(it) }
-            peer.output.writeUTF(currentSpeaker)
-            peer.output.flush()
+        writeEncryptedControl(peer, ROSTER) {
+            it.writeInt(names.size)
+            names.forEach(it::writeUTF)
+            it.writeUTF(currentSpeaker)
         }
     }
 
     private fun sendSpeaker(peer: Peer) {
-        synchronized(peer.output) {
-            peer.output.writeInt(SPEAKER)
-            peer.output.writeUTF(currentSpeaker)
-            peer.output.flush()
-        }
+        writeEncryptedControl(peer, SPEAKER) { it.writeUTF(currentSpeaker) }
     }
 
     private fun broadcastSpeaker() {
