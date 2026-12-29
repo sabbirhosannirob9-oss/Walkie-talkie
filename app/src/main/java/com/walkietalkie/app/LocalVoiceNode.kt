@@ -55,6 +55,7 @@ class LocalVoiceNode(
         private const val PRIVATE_AUDIO = 17
         private const val AUDIO_OPUS = 18
         private const val PRIVATE_AUDIO_OPUS = 19
+        private const val MESH_AUDIO = 1
         const val MAX_ROOM_MEMBERS = 50
     }
 
@@ -91,6 +92,8 @@ class LocalVoiceNode(
     @Volatile private var lastHostPort: Int = PORT
     @Volatile private var playback: PcmJitterPlayer? = null
     private val opusCodec = OpusAudioCodec()
+    private val meshAudioEnabled = AtomicBoolean(false)
+    private val meshTransport = MeshOverlayTransport(::onMeshMessage) { message -> statusListener(message) }
     @Volatile private var roomCrypto: RoomCrypto? = null
     @Volatile private var pairingCrypto: RoomCrypto? = null
     @Volatile private var inviteCode: String = ""
@@ -116,6 +119,13 @@ class LocalVoiceNode(
     fun isHostingRoom(): Boolean = hosting
     fun currentRoomName(): String = roomName
     fun currentInviteCode(): String = RoomCrypto.formatInviteCode(inviteCode)
+    fun connectMeshPeer(ip: String) = meshTransport.connect(ip)
+    fun meshPeerCount(): Int = meshTransport.peerCount()
+    fun setMeshAudioEnabled(enabled: Boolean) {
+        meshAudioEnabled.set(enabled)
+        statusListener(if (enabled) "Mesh audio enabled · all speakers must join the same mesh" else "Direct host audio enabled")
+    }
+    fun isMeshAudioEnabled(): Boolean = meshAudioEnabled.get()
 
     /** Start a host-routed one-to-one private voice session with a room member. */
     fun requestPrivateCall(memberName: String) {
@@ -175,6 +185,7 @@ class LocalVoiceNode(
         roomCrypto = createdRoomCrypto.first
         pairingCrypto = createdRoomCrypto.first
         inviteCode = createdRoomCrypto.second
+        meshTransport.start(inviteCode)
         executor.execute {
             try {
                 val socketServer = ServerSocket(PORT)
@@ -213,6 +224,7 @@ class LocalVoiceNode(
         pairingCrypto = clientCrypto
         roomCrypto = null
         inviteCode = code.replace("-", "").replace(" ", "").uppercase()
+        meshTransport.start(inviteCode)
         playback = PcmJitterPlayer()
         hosting = false
         lastHostIp = hostIp
@@ -398,7 +410,47 @@ class LocalVoiceNode(
         return offset == frame.size
     }
 
+    private fun onMeshMessage(payload: ByteArray, originId: String) {
+        try {
+            val input = DataInputStream(ByteArrayInputStream(payload))
+            when (input.readUnsignedByte()) {
+                MESH_AUDIO -> {
+                    val speaker = input.readUTF()
+                    val size = input.readInt()
+                    if (size != MAX_FRAME_BYTES || size > input.available()) return
+                    val bytes = ByteArray(size)
+                    input.readFully(bytes)
+                    if (input.available() != 0 || speaker != currentSpeaker || !meshAudioEnabled.get()) return
+                    val samples = bytesToSamples(bytes)
+                    playback?.offer(samples)
+                    voiceListener(samples)
+                }
+            }
+        } catch (_: Exception) {
+            statusListener("Dropped invalid mesh voice packet")
+        }
+    }
+
     private fun sendAudio(bytes: ByteArray) {
+        if (!privateCallActive && meshAudioEnabled.get()) {
+            if (meshTransport.peerCount() == 0) {
+                statusListener("Mesh audio has no connected relay peers")
+                return
+            }
+            if (hosting && hostHasFloor) {
+                playback?.offer(bytesToSamples(bytes))
+                voiceListener(bytesToSamples(bytes))
+            }
+            val packet = ByteArrayOutputStream()
+            DataOutputStream(packet).use { out ->
+                out.writeByte(MESH_AUDIO)
+                out.writeUTF(if (hosting) "Host" else displayName)
+                out.writeInt(bytes.size)
+                out.write(bytes)
+            }
+            meshTransport.broadcast(packet.toByteArray())
+            return
+        }
         if (privateCallActive) {
             if (hosting) {
                 if (privateCaller != "Host") return
@@ -630,6 +682,7 @@ class LocalVoiceNode(
                         packetInput.readFully(encryptedPayload)
                         val payload = (if (isHost) peer.crypto else roomCrypto)?.decrypt(encryptedPayload, type)
                             ?: throw IllegalStateException("Room encryption is not initialized")
+                        if (meshAudioEnabled.get()) continue
                         if (isHost) {
                             if (peer.floorGranted && currentSpeaker == peer.name) {
                                 if (isOpus) {
@@ -680,11 +733,13 @@ class LocalVoiceNode(
                         val count = packetInput.readInt().coerceIn(1, MAX_ROOM_MEMBERS)
                         val names = (0 until count).map { packetInput.readUTF() }
                         val speaker = packetInput.readUTF()
+                        currentSpeaker = speaker
                         roomListener(names, speaker)
                     }
                     SPEAKER -> {
                         if (isHost) continue
                         val speaker = packetInput.readUTF()
+                        currentSpeaker = speaker
                         roomListener(emptyList(), speaker)
                     }
                     ROOM_INFO -> {
@@ -922,6 +977,8 @@ class LocalVoiceNode(
     fun stop() {
         running.set(false)
         reconnecting.set(false)
+        meshTransport.stop()
+        meshAudioEnabled.set(false)
         roomCrypto = null
         pairingCrypto = null
         inviteCode = ""
