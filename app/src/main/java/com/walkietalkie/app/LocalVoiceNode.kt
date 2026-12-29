@@ -102,7 +102,7 @@ class LocalVoiceNode(
         onMessage = ::onMeshMessage,
         onStatus = { message ->
             statusListener(message)
-            if (message.startsWith("Mesh peer connected")) sendMeshJoin()
+            if (message.startsWith("Mesh peer connected") && !hosting) sendMeshJoin()
         }
     )
     @Volatile private var roomCrypto: RoomCrypto? = null
@@ -127,6 +127,7 @@ class LocalVoiceNode(
     @Volatile private var pendingCaller = ""
     @Volatile private var meshOnly = false
     @Volatile private var meshRoster: List<String> = emptyList()
+    @Volatile private var meshFloorLeaseUntil = 0L
     private val meshMembers = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     fun isReady(): Boolean = ready.get()
@@ -136,8 +137,10 @@ class LocalVoiceNode(
     fun connectMeshPeer(ip: String) = meshTransport.connect(ip)
     fun meshPeerCount(): Int = meshTransport.peerCount()
     fun setMeshAudioEnabled(enabled: Boolean) {
-        meshAudioEnabled.set(enabled)
-        statusListener(if (enabled) "Mesh audio enabled · all speakers must join the same mesh" else "Direct host audio enabled")
+        val active = enabled || meshOnly
+        meshAudioEnabled.set(active)
+        if (active && !hosting) sendMeshJoin()
+        statusListener(if (active) "Mesh audio enabled · all members must join the same mesh" else "Direct host audio enabled")
     }
     fun isMeshAudioEnabled(): Boolean = meshAudioEnabled.get()
     fun isMeshOnly(): Boolean = meshOnly
@@ -464,6 +467,7 @@ class LocalVoiceNode(
                     val bytes = ByteArray(size)
                     input.readFully(bytes)
                     if (input.available() != 0 || speaker != currentSpeaker || !meshAudioEnabled.get()) return
+                    if (hosting) meshFloorLeaseUntil = System.currentTimeMillis() + 8_000L
                     val samples = bytesToSamples(bytes)
                     playback?.offer(samples)
                     voiceListener(samples)
@@ -487,8 +491,10 @@ class LocalVoiceNode(
                     if (!hosting) return
                     input.readUTF()
                     val member = meshMembers[originId] ?: return
+                    if (currentSpeaker.isNotEmpty() && meshFloorLeaseUntil <= System.currentTimeMillis()) currentSpeaker = ""
                     if (currentSpeaker.isEmpty()) {
                         currentSpeaker = member
+                        meshFloorLeaseUntil = System.currentTimeMillis() + 8_000L
                         sendMeshControl(MESH_FLOOR_GRANTED) { it.writeUTF(member) }
                         broadcastSpeaker()
                     }
@@ -507,6 +513,7 @@ class LocalVoiceNode(
                     val member = meshMembers[originId] ?: return
                     if (currentSpeaker == member) {
                         currentSpeaker = ""
+                        meshFloorLeaseUntil = 0L
                         broadcastSpeaker()
                     }
                 }
@@ -543,16 +550,23 @@ class LocalVoiceNode(
     }
 
     private fun sendMeshJoin() {
-        if (running.get() && ready.get()) sendMeshControl(MESH_JOIN) { it.writeUTF(displayName) }
+        if (running.get() && ready.get() && !hosting) sendMeshControl(MESH_JOIN) { it.writeUTF(displayName) }
     }
 
     private fun broadcastMeshRoster() {
         if (!hosting) return
-        val names = (listOf("Host") + peers.filter { it.joined }.map { it.name } + meshMembers.values).distinct()
+        val entries = LinkedHashMap<String, String>()
+        entries["host"] = "Host"
+        peers.filter { it.joined }.forEach { entries["tcp:${it.name}"] = it.name }
+        meshMembers.forEach { (id, name) -> entries[id] = name }
+        val names = entries.values.distinct().take(MAX_ROOM_MEMBERS)
         meshRoster = names
         sendMeshControl(MESH_ROSTER) {
-            it.writeInt(meshMembers.size)
-            meshMembers.forEach { (id, name) -> it.writeUTF(id); it.writeUTF(name) }
+            it.writeInt(entries.size.coerceAtMost(MAX_ROOM_MEMBERS))
+            entries.entries.take(MAX_ROOM_MEMBERS).forEach { entry ->
+                it.writeUTF(entry.key)
+                it.writeUTF(entry.value)
+            }
             it.writeUTF(currentSpeaker)
             it.writeUTF(roomName)
         }
@@ -1116,6 +1130,7 @@ class LocalVoiceNode(
         meshOnly = false
         meshMembers.clear()
         meshRoster = emptyList()
+        meshFloorLeaseUntil = 0L
         roomCrypto = null
         pairingCrypto = null
         inviteCode = ""
