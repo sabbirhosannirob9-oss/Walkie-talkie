@@ -807,7 +807,8 @@ class LocalVoiceNode(
                         }
                         peer.useOpus = opusCodec.canEncode && clientSupportsOpus
                         peer.opusDecoder = if (peer.useOpus) OpusAudioCodec(encodeEnabled = false, decodeEnabled = true) else null
-                        val usedNames = peers.filter { it.joined }.map { it.name }.toSet() + "Host"
+                        val usedNames = peers.filter { it.joined }.map { it.name }.toSet() +
+                            meshMembers.filterKeys { it != meshNodeId }.values.toSet() + "Host"
                         var candidate = requestedName
                         var suffix = 2
                         while (candidate in usedNames) {
@@ -904,6 +905,7 @@ class LocalVoiceNode(
                         displayName = packetInput.readUTF()
                         ready.set(true)
                         statusListener("Joined $roomName")
+                        if (meshAudioEnabled.get()) sendMeshJoin()
                     }
                     REJECT -> {
                         val reason = packetInput.readUTF()
