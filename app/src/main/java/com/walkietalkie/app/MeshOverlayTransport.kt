@@ -15,7 +15,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class MeshOverlayTransport(
     private val onMessage: (ByteArray, String) -> Unit,
-    private val onStatus: (String) -> Unit
+    private val onStatus: (String) -> Unit,
+    private val listenPort: Int = PORT
 ) {
     companion object {
         const val PORT = 47892
@@ -46,7 +47,7 @@ internal class MeshOverlayTransport(
         delivered.clear()
         executor.execute {
             try {
-                val listener = ServerSocket(PORT)
+                val listener = ServerSocket(listenPort)
                 server = listener
                 onStatus("Mesh relay listening · port ${listener.localPort} · node $localId")
                 while (running.get()) {
