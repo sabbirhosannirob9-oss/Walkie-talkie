@@ -473,7 +473,16 @@ class LocalVoiceNode(
                     }
                     JOIN -> {
                         if (!isHost || peer.joined) throw IllegalStateException("Unexpected join packet")
-                        peer.name = peer.input.readUTF().take(24).ifBlank { "Guest" }
+                        val requestedName = peer.input.readUTF().trim().take(24).ifBlank { "Guest" }
+                        val usedNames = peers.filter { it.joined }.map { it.name }.toSet() + "Host"
+                        var candidate = requestedName
+                        var suffix = 2
+                        while (candidate in usedNames) {
+                            val ending = " ($suffix)"
+                            candidate = requestedName.take(24 - ending.length) + ending
+                            suffix++
+                        }
+                        peer.name = candidate
                         peer.joined = true
                         peers.add(peer)
                         synchronized(floorLock) {
@@ -659,6 +668,16 @@ class LocalVoiceNode(
                 if (peer.floorGranted && currentSpeaker == peer.name) currentSpeaker = ""
                 peer.floorGranted = false
             }
+            if (hosting && (peer.name == privateCaller || peer.name == privateTarget)) {
+                val otherName = if (peer.name == privateCaller) privateTarget else privateCaller
+                peers.firstOrNull { it.joined && it.name == otherName }?.let { sendControl(it, PRIVATE_END) }
+                privateCallActive = false
+                privateCaller = ""
+                privateTarget = ""
+                pendingCaller = ""
+                stopPrivateAudio()
+                onPrivateCallEvent("ended", peer.name)
+            }
         }
         try { peer.socket.close() } catch (_: Exception) {}
         if (removed && running.get()) {
@@ -668,6 +687,12 @@ class LocalVoiceNode(
             ready.set(false)
             running.set(false)
             clientHasFloor = false
+            privateCallActive = false
+            privateCaller = ""
+            privateTarget = ""
+            pendingCaller = ""
+            stopPrivateAudio()
+            onPrivateCallEvent("ended", "")
             onRoomUpdate(emptyList(), "")
             onStatus("Disconnected from host")
         }
