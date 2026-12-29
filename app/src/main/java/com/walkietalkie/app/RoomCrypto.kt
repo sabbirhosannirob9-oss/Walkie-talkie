@@ -25,7 +25,7 @@ internal class RoomCrypto private constructor(private val key: ByteArray) {
         hmac("WALKIE-PAIRING-PROOF-v1".toByteArray(Charsets.UTF_8) + challenge)
 
     fun verifyProof(challenge: ByteArray, proof: ByteArray): Boolean =
-        MessageDigest.isEqual(hmac(challenge), proof)
+        MessageDigest.isEqual(createProof(challenge), proof)
 
     fun sessionFor(challenge: ByteArray): RoomCrypto =
         RoomCrypto(hmac("WALKIE-AUDIO-SESSION-v1".toByteArray(Charsets.UTF_8) + challenge))
