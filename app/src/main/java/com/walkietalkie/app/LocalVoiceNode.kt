@@ -88,6 +88,7 @@ class LocalVoiceNode(
     @Volatile private var playback: PcmJitterPlayer? = null
     private val opusCodec = OpusAudioCodec()
     @Volatile private var roomCrypto: RoomCrypto? = null
+    @Volatile private var pairingCrypto: RoomCrypto? = null
     @Volatile private var inviteCode: String = ""
     private val floorLock = Any()
     @Volatile private var server: ServerSocket? = null
@@ -172,6 +173,7 @@ class LocalVoiceNode(
         displayName = "Host"
         val createdRoomCrypto = RoomCrypto.createHost()
         roomCrypto = createdRoomCrypto.first
+        pairingCrypto = createdRoomCrypto.first
         inviteCode = createdRoomCrypto.second
         executor.execute {
             try {
@@ -207,7 +209,8 @@ class LocalVoiceNode(
     fun joinHost(hostIp: String, port: Int = PORT, name: String = "Guest", code: String) {
         val clientCrypto = RoomCrypto.fromInviteCode(code)
         if (!running.compareAndSet(false, true)) return
-        roomCrypto = clientCrypto
+        pairingCrypto = clientCrypto
+        roomCrypto = null
         inviteCode = code.replace("-", "").replace(" ", "").uppercase()
         playback = PcmJitterPlayer()
         hosting = false
@@ -228,8 +231,9 @@ class LocalVoiceNode(
                     peer.output.writeBoolean(opusCodec.isAvailable)
                     peer.output.flush()
                 }
-                authenticateClient(peer, clientCrypto)
-                peer.crypto = clientCrypto
+                val sessionCrypto = authenticateClient(peer, clientCrypto)
+                peer.crypto = sessionCrypto
+                roomCrypto = sessionCrypto
                 readPeer(peer, false)
             } catch (e: Exception) {
                 ready.set(false)
@@ -422,7 +426,7 @@ class LocalVoiceNode(
         }
     }
 
-    private fun authenticateClient(peer: Peer, crypto: RoomCrypto) {
+    private fun authenticateClient(peer: Peer, crypto: RoomCrypto): RoomCrypto {
         when (val type = peer.input.readInt()) {
             REJECT -> throw IllegalStateException(peer.input.readUTF())
             AUTH_CHALLENGE -> Unit
@@ -440,6 +444,7 @@ class LocalVoiceNode(
             REJECT -> throw IllegalStateException(peer.input.readUTF())
             else -> throw IllegalStateException("Pairing failed ($result)")
         }
+        return crypto.sessionFor(challenge)
     }
 
     private fun readPeer(peer: Peer, isHost: Boolean) {
@@ -559,7 +564,7 @@ class LocalVoiceNode(
                             }
                             throw IllegalStateException("Invalid invite code")
                         }
-                        peer.crypto = RoomCrypto.fromInviteCode(inviteCode)
+                        peer.crypto = hostCrypto.sessionFor(challenge)
                         synchronized(peer.output) {
                             peer.output.writeInt(AUTH_OK)
                             peer.output.flush()
@@ -841,8 +846,9 @@ class LocalVoiceNode(
                         peer.output.writeBoolean(opusCodec.isAvailable)
                         peer.output.flush()
                     }
-                    authenticateClient(peer, roomCrypto ?: throw IllegalStateException("Room key unavailable"))
-                    peer.crypto = roomCrypto
+                    val sessionCrypto = authenticateClient(peer, pairingCrypto ?: throw IllegalStateException("Room key unavailable"))
+                    peer.crypto = sessionCrypto
+                    roomCrypto = sessionCrypto
                     connected = true
                     readPeer(peer, false)
                 } catch (_: Exception) {
@@ -868,6 +874,7 @@ class LocalVoiceNode(
         running.set(false)
         reconnecting.set(false)
         roomCrypto = null
+        pairingCrypto = null
         inviteCode = ""
         ready.set(false)
         talking.set(false)
