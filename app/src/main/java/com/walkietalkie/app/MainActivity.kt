@@ -349,7 +349,13 @@ class MainActivity : Activity() {
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun requestAudioPermission() {
-        if (Build.VERSION.SDK_INT >= 23 && !hasAudioPermission()) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
+        if (Build.VERSION.SDK_INT < 23) return
+        val missing = mutableListOf<String>()
+        if (!hasAudioPermission()) missing.add(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) missing.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 41)
     }
 
     override fun onRequestPermissionsResult(
@@ -357,8 +363,12 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 41) {
-            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
-            Toast.makeText(this, if (granted) "Microphone permission granted" else "Microphone permission is required", Toast.LENGTH_LONG).show()
+            val granted = hasAudioPermission()
+            Toast.makeText(
+                this,
+                if (granted) "Microphone ready. Active sessions show a notification." else "Microphone permission is required",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
