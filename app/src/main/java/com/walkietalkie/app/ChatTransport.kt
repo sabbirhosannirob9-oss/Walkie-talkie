@@ -29,6 +29,7 @@ class ChatTransport(
     private val executor = Executors.newCachedThreadPool()
     private val peers = CopyOnWriteArrayList<Socket>()
     private val peerLocks = java.util.concurrent.ConcurrentHashMap<Socket, Any>()
+    private val peerNames = java.util.concurrent.ConcurrentHashMap<Socket, String>()
     private val allowedMembers = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val running = AtomicBoolean(false)
     @Volatile private var server: ServerSocket? = null
@@ -40,6 +41,14 @@ class ChatTransport(
         allowedMembers.clear()
         allowedMembers.addAll(names.map { it.trim() }.filter { it.isNotEmpty() })
         if (hosting && displayName.isNotBlank()) allowedMembers.add(displayName)
+        peers.toList().forEach { peer ->
+            if (peerNames[peer] !in allowedMembers) {
+                peers.remove(peer)
+                peerLocks.remove(peer)
+                peerNames.remove(peer)
+                try { peer.close() } catch (_: Exception) {}
+            }
+        }
     }
 
     fun startHost(name: String) {
@@ -64,6 +73,7 @@ class ChatTransport(
                     socket.soTimeout = 0
                     peers.add(socket)
                     peerLocks[socket] = Any()
+                    peerNames[socket] = requestedName
                     executor.execute { readLoop(socket, true, requestedName) }
                 }
             } catch (e: Exception) {
@@ -138,6 +148,7 @@ class ChatTransport(
         } finally {
             peers.remove(socket)
             peerLocks.remove(socket)
+            peerNames.remove(socket)
             try { socket.close() } catch (_: Exception) {}
             if (!hosting && client === socket) {
                 client = null
@@ -151,7 +162,7 @@ class ChatTransport(
         peers.forEach { peer ->
             if (peer === except) return@forEach
             try { writeMessage(peer, message) }
-            catch (_: Exception) { peers.remove(peer); peerLocks.remove(peer); try { peer.close() } catch (_: Exception) {} }
+            catch (_: Exception) { peers.remove(peer); peerLocks.remove(peer); peerNames.remove(peer); try { peer.close() } catch (_: Exception) {} }
         }
     }
 
@@ -175,6 +186,7 @@ class ChatTransport(
         peers.forEach { try { it.close() } catch (_: Exception) {} }
         peers.clear()
         peerLocks.clear()
+        peerNames.clear()
         allowedMembers.clear()
         server = null
         client = null
