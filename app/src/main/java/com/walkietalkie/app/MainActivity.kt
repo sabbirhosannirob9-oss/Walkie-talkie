@@ -91,7 +91,7 @@ class MainActivity : Activity() {
                         memberActions.removeAllViews()
                         names.filter { it != "Host" && (hostingRoom || it != nameInput.text.toString().trim()) }
                             .forEach { member ->
-                                val call = actionButton("PRIVATE CALL  ·  $member")
+                                val call = actionButton("PRIVATE CALL  ·  $member", R.drawable.ic_call)
                                 call.setOnClickListener { node.requestPrivateCall(member) }
                                 memberActions.addView(call)
                             }
@@ -171,12 +171,12 @@ class MainActivity : Activity() {
         root.addView(speakerText)
 
         root.addView(sectionTitle("WI-FI DIRECT · NO ROUTER REQUIRED"))
-        val p2pHost = actionButton("CREATE WI-FI DIRECT GROUP")
+        val p2pHost = actionButton("CREATE WI-FI DIRECT GROUP", R.drawable.ic_wifi_direct)
         p2pHost.setOnClickListener {
             if (hasAudioPermission() && hasWifiDirectPermission()) wifiDirect.createGroup() else requestAudioPermission()
         }
         root.addView(p2pHost)
-        val p2pScan = actionButton("FIND WI-FI DIRECT DEVICES")
+        val p2pScan = actionButton("FIND WI-FI DIRECT DEVICES", R.drawable.ic_search)
         p2pScan.setOnClickListener {
             wifiDirectContainer.removeAllViews()
             if (hasWifiDirectPermission()) wifiDirect.discover() else requestAudioPermission()
@@ -186,7 +186,7 @@ class MainActivity : Activity() {
         root.addView(wifiDirectContainer)
 
         root.addView(sectionTitle("WI-FI / HOTSPOT NETWORK"))
-        val host = actionButton("START A CHANNEL  ·  HOST")
+        val host = actionButton("START A CHANNEL  ·  HOST", R.drawable.ic_radio)
         host.setOnClickListener {
             if (hasAudioPermission()) {
                 discovered.clear()
@@ -223,7 +223,7 @@ class MainActivity : Activity() {
         }
         root.addView(nameInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10 })
 
-        val join = actionButton("JOIN BY IP")
+        val join = actionButton("JOIN BY IP", R.drawable.ic_link)
         join.setOnClickListener {
             val ip = addressInput.text.toString().trim()
             if (ip.isBlank()) Toast.makeText(this, "Enter the host phone's local IP address", Toast.LENGTH_LONG).show()
@@ -231,7 +231,7 @@ class MainActivity : Activity() {
         }
         root.addView(join)
 
-        val scan = actionButton("FIND NEARBY CHANNELS")
+        val scan = actionButton("FIND NEARBY CHANNELS", R.drawable.ic_search)
         scan.setOnClickListener {
             discovered.clear()
             discoveredContainer.removeAllViews()
@@ -249,6 +249,8 @@ class MainActivity : Activity() {
 
         root.addView(sectionTitle("PUSH TO TALK"))
         talkButton = Button(this).apply {
+            setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_mic, 0, 0, 0)
+            compoundDrawablePadding = 12
             text = "HOLD TO TRANSMIT"
             textSize = 15f
             letterSpacing = 0.08f
@@ -277,7 +279,7 @@ class MainActivity : Activity() {
             }
         }
         root.addView(talkButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10 })
-        endCallButton = actionButton("END PRIVATE CALL")
+        endCallButton = actionButton("END PRIVATE CALL", R.drawable.ic_call_end)
         endCallButton.visibility = android.view.View.GONE
         endCallButton.setOnClickListener { node.endPrivateCall(); endCallButton.visibility = android.view.View.GONE }
         root.addView(endCallButton)
@@ -398,8 +400,9 @@ class MainActivity : Activity() {
         setPadding(0, 24, 0, 8)
     }
 
-    private fun actionButton(value: String) = Button(this).apply {
+    private fun actionButton(value: String, iconRes: Int? = null) = Button(this).apply {
         text = value
+        iconRes?.let { setCompoundDrawablesWithIntrinsicBounds(it, 0, 0, 0); compoundDrawablePadding = 12 }
         isAllCaps = false
         textSize = 13f
         setTextColor(Color.WHITE)
