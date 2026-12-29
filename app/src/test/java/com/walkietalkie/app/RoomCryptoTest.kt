@@ -17,7 +17,7 @@ class RoomCryptoTest {
         val hostSession = host.sessionFor(challenge)
         val joinSession = joiner.sessionFor(challenge)
         val voiceFrame = ByteArray(1280) { (it * 31).toByte() }
-        assertArrayEquals(voiceFrame, joinSession.decrypt(hostSession.encrypt(voiceFrame)))
+        assertArrayEquals(voiceFrame, joinSession.decrypt(hostSession.encrypt(voiceFrame, 18), 18))
     }
 
     @Test
@@ -35,9 +35,9 @@ class RoomCryptoTest {
         val receiver = RoomCrypto.fromInviteCode(code)
         val session = sender.sessionFor(sender.newChallenge())
         val receiverSession = receiver.sessionFor(ByteArray(32))
-        val packet = session.encrypt(byteArrayOf(1, 2, 3))
+        val packet = session.encrypt(byteArrayOf(1, 2, 3), 18)
         try {
-            receiverSession.decrypt(packet)
+            receiverSession.decrypt(packet, 18)
             throw AssertionError("Wrong session key should reject the packet")
         } catch (_: javax.crypto.AEADBadTagException) {
             // Expected: authenticated encryption rejects a packet from another session.
@@ -45,8 +45,8 @@ class RoomCryptoTest {
 
         val sharedSession = sender.sessionFor(ByteArray(32) { 7 })
         val sharedReceiver = receiver.sessionFor(ByteArray(32) { 7 })
-        val valid = sharedSession.encrypt(byteArrayOf(4, 5, 6))
-        assertArrayEquals(byteArrayOf(4, 5, 6), sharedReceiver.decrypt(valid))
+        val valid = sharedSession.encrypt(byteArrayOf(4, 5, 6), 17)
+        assertArrayEquals(byteArrayOf(4, 5, 6), sharedReceiver.decrypt(valid, 17))
         try {
             sharedReceiver.decrypt(valid)
             throw AssertionError("Replayed nonce should be rejected")
