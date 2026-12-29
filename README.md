@@ -10,6 +10,7 @@ Native Kotlin Android app for internet-free voice communication over a reachable
 - Discover channels using LAN UDP broadcast, where the access point permits it.
 - Join by tapping a discovered channel or entering the host IP manually.
 - Host-authoritative member roster and room name handshake.
+- Random 128-bit channel invite codes, HMAC-SHA256 challenge-response pairing, per-connection AES-GCM voice-payload encryption and duplicate-nonce rejection.
 - Hold-to-talk floor control: the host grants the speaking turn to one participant at a time.
 - Private one-to-one full-duplex voice calls between selected room members, routed by the host; calls require acceptance and can be ended by either side.
 - Platform echo cancellation and noise suppression are enabled for private calls when supported by the Android device.
@@ -33,7 +34,8 @@ Native Kotlin Android app for internet-free voice communication over a reachable
 - UDP discovery depends on hotspot/router broadcast behavior and may not work when client isolation is enabled.
 - Voice transport uses negotiated Opus packets when both ends support the codec, otherwise it falls back to raw 16 kHz mono PCM over TCP. A bounded playback queue limits latency buildup, but adaptive jitter handling, packet-loss recovery and real-device audio tuning are still needed.
 - Floor control is a basic first-come grant. There is no queue or priority system.
-- Private calls are limited to members of the same local room and are not encrypted yet. Duplicate display names are automatically disambiguated in the room roster. Android echo/noise effects are device-dependent.
+- Private calls are limited to members of the same local room. Voice payloads are AES-GCM protected on each member-to-host connection; the host decrypts and re-encrypts frames to route them, so this is not end-to-end encryption against the host. Control messages and room metadata are not yet encrypted. Duplicate display names are automatically disambiguated in the room roster. Android echo/noise effects are device-dependent.
+- The host displays a random 128-bit invite code. Long-press the host status panel to copy it; every joining phone must enter it. Share it privately and regenerate the room to revoke access. Do not share the code publicly.
 - The 50-member cap only limits admission in code. Reliable voice for 50 phones has not been tested.
 - All participants must use the same compatible app protocol version. A mismatched client is rejected with an update message during the room handshake.
 - Background operation is subject to Android and device-vendor process/battery policies. Force-stop, microphone permission revocation, or system restrictions can still stop the session. Nearby-room UDP discovery currently belongs to the UI lifecycle; use the host IP if discovery is unavailable in background.
