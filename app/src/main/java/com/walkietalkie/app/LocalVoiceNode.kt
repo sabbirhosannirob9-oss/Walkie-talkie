@@ -74,14 +74,14 @@ class LocalVoiceNode(
         }
     }
 
-    fun joinHost(hostIp: String) {
+    fun joinHost(hostIp: String, port: Int = PORT) {
         if (!running.compareAndSet(false, true)) return
         hosting = false
         executor.execute {
             try {
                 val socket = Socket()
                 socket.tcpNoDelay = true
-                socket.connect(java.net.InetSocketAddress(hostIp, PORT), 8000)
+                socket.connect(java.net.InetSocketAddress(hostIp, port), 8000)
                 val peer = Peer(socket)
                 client = peer
                 ready.set(true)
