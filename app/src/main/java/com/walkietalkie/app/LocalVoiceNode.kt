@@ -169,6 +169,7 @@ class LocalVoiceNode(
     }
 
     fun isReady(): Boolean = ready.get()
+    fun currentDisplayName(): String = displayName
     fun isHostingRoom(): Boolean = hosting
     fun currentRoomName(): String = roomName
     fun currentInviteCode(): String = RoomCrypto.formatInviteCode(inviteCode)
