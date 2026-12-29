@@ -26,6 +26,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var node: LocalVoiceNode
     private lateinit var discovery: LanDiscovery
+    private lateinit var meshDiscovery: MeshPeerDiscovery
     private lateinit var talkButton: Button
     private lateinit var discoveredContainer: LinearLayout
     private lateinit var wifiDirectContainer: LinearLayout
@@ -40,6 +41,8 @@ class MainActivity : Activity() {
     private lateinit var inviteCodeText: TextView
     private lateinit var meshPeerInput: EditText
     private lateinit var meshStatusText: TextView
+    private lateinit var meshDiscoveredContainer: LinearLayout
+    private val discoveredMeshPeers = LinkedHashMap<String, MeshPeerDiscovery.DiscoveredPeer>()
     private val roomName = "OPEN CHANNEL"
     private var hostingRoom = false
     private val discovered = LinkedHashMap<String, LanDiscovery.DiscoveredRoom>()
@@ -51,6 +54,10 @@ class MainActivity : Activity() {
             onStatus = { message -> runOnUiThread { if (!node.isReady()) status.text = message } }
         )
         node = WalkieTalkieService.currentNode() ?: LocalVoiceNode()
+        meshDiscovery = MeshPeerDiscovery(
+            onPeerFound = { peer -> runOnUiThread { addDiscoveredMeshPeer(peer) } },
+            onStatus = { message -> runOnUiThread { if (::meshStatusText.isInitialized) meshStatusText.text = message } }
+        )
         hostingRoom = node.isHostingRoom()
         wifiDirect = WifiDirectController(
             this,
@@ -81,6 +88,7 @@ class MainActivity : Activity() {
         node.updateCallbacks(
             onStatus = { message ->
                 if (message.startsWith("Hosting ")) discovery.startAdvertising(roomName)
+                if (node.isReady()) meshDiscovery.startAdvertising(node.meshNodeId())
                 runOnUiThread {
                     status.text = message
                     if (::meshStatusText.isInitialized) {
@@ -246,6 +254,16 @@ class MainActivity : Activity() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
         }
         root.addView(meshPeerInput)
+        val meshScan = actionButton("FIND NEARBY MESH PEERS", R.drawable.ic_search)
+        meshScan.setOnClickListener {
+            discoveredMeshPeers.clear()
+            meshDiscoveredContainer.removeAllViews()
+            meshDiscovery.startScanning(node.meshNodeId())
+            meshStatusText.text = "Searching nearby mesh peers on local Wi-Fi…"
+        }
+        root.addView(meshScan, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
+        meshDiscoveredContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(meshDiscoveredContainer)
         val meshConnect = actionButton("CONNECT MESH PEER", R.drawable.ic_link)
         meshConnect.setOnClickListener {
             node.connectMeshPeer(meshPeerInput.text.toString())
@@ -460,6 +478,20 @@ class MainActivity : Activity() {
         discoveredContainer.addView(item, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
     }
 
+    private fun addDiscoveredMeshPeer(peer: MeshPeerDiscovery.DiscoveredPeer) {
+        if (peer.nodeId == node.meshNodeId()) return
+        val existing = discoveredMeshPeers[peer.nodeId]
+        discoveredMeshPeers[peer.nodeId] = peer
+        if (existing != null) return
+        val item = actionButton("MESH PEER  ·  ${peer.address}")
+        item.setOnClickListener {
+            meshPeerInput.setText(peer.address)
+            node.connectMeshPeer(peer.address)
+            meshStatusText.text = "Connecting to nearby peer · ${peer.address}:47892"
+        }
+        meshDiscoveredContainer.addView(item, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
+    }
+
     private fun connectToRoom(ip: String, port: Int = 47890) {
         if (!hasAudioPermission()) {
             requestAudioPermission()
@@ -585,16 +617,19 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (::wifiDirect.isInitialized) wifiDirect.register()
+        if (::meshDiscovery.isInitialized && node.isReady()) meshDiscovery.startAdvertising(node.meshNodeId())
     }
 
     override fun onPause() {
         if (::wifiDirect.isInitialized) wifiDirect.unregister()
+        if (::meshDiscovery.isInitialized) meshDiscovery.stop()
         super.onPause()
     }
 
     override fun onDestroy() {
         // The foreground service owns the active node; do not stop it when the UI closes.
         discovery.stop()
+        if (::meshDiscovery.isInitialized) meshDiscovery.stop()
         super.onDestroy()
     }
 }
