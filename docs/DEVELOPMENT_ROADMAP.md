@@ -15,7 +15,7 @@
 | 3 | Channel identity, join/leave and member roster | Basic implementation added; CI/device verification pending |
 | 4 | Push-to-talk floor control: one active speaker | Host-authoritative grant/release added; CI/device verification pending |
 | 5 | Private one-to-one voice calls | Host-routed full-duplex signaling/audio added; CI and multi-device tests pending |
-| 6 | Opus voice compression, bounded playback queue, echo/noise processing and audio tuning | Initial 16 kHz mono Opus VOIP codec and per-peer negotiation/PCM fallback wired for room and private audio; CI/device quality and performance tests pending |
+| 6 | Opus voice compression, bounded playback queue, echo/noise processing and audio tuning | 16 kHz mono Opus VOIP codec, per-peer negotiation and PCM fallback wired for room/private audio; exact 40 ms capture framing and protocol version check added; codec unit/CI/device quality tests pending |
 | 7 | Wi-Fi Direct discovery and peer connections | Initial controller/UI added: create group, discover peers, connect selected peer and route TCP voice through group owner; Android 6–12 discovery now checks that Location services are enabled; CI and multi-device verification pending |
 | 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Planned |
 | 9 | Pairing, identity, encrypted sessions and replay protection | Planned |
@@ -28,7 +28,7 @@
 - UDP broadcast discovery may be blocked by hotspot/AP client isolation.
 - The host controls the speaker floor; clients request permission before sending voice. This is a simple first-come grant, not a priority queue.
 - The 50-device cap is only a configured admission limit, not a tested performance guarantee.
-- The room protocol changed; all phones must run the same app version to communicate.
+- The room protocol sends a version number during JOIN; clients with a mismatched protocol are rejected with an update message.
 
 ## Verification policy
 A phase is complete only after code is committed and Android CI passes. Hotspot reachability, audio behavior, concurrency and capacity require physical-device tests.
