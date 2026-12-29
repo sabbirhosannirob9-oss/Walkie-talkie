@@ -462,7 +462,7 @@ class LocalVoiceNode(
                 val type: Int
                 if (wireType == ENCRYPTED_CONTROL) {
                     val size = peer.input.readInt()
-                    if (size !in 4..MAX_CONTROL_PACKET_BYTES) throw IllegalStateException("Invalid encrypted control packet")
+                    if (size !in 32..(MAX_CONTROL_PACKET_BYTES + 28)) throw IllegalStateException("Invalid encrypted control packet")
                     val encrypted = ByteArray(size)
                     peer.input.readFully(encrypted)
                     val decoded = (if (isHost) peer.crypto else roomCrypto)?.decrypt(encrypted, ENCRYPTED_CONTROL)
@@ -787,23 +787,28 @@ class LocalVoiceNode(
     }
 
     private fun sendRoomInfo(peer: Peer) {
-        writeEncryptedControl(peer, ROOM_INFO) {
-            it.writeUTF(roomName)
-            it.writeBoolean(peer.useOpus)
-        }
+        try {
+            writeEncryptedControl(peer, ROOM_INFO) {
+                it.writeUTF(roomName)
+                it.writeBoolean(peer.useOpus)
+            }
+        } catch (_: Exception) { removePeer(peer) }
     }
 
     private fun sendRoster(peer: Peer) {
         val names = listOf("Host") + peers.filter { it.joined }.map { it.name }
-        writeEncryptedControl(peer, ROSTER) {
-            it.writeInt(names.size)
-            names.forEach(it::writeUTF)
-            it.writeUTF(currentSpeaker)
-        }
+        try {
+            writeEncryptedControl(peer, ROSTER) {
+                it.writeInt(names.size)
+                names.forEach { name -> it.writeUTF(name) }
+                it.writeUTF(currentSpeaker)
+            }
+        } catch (_: Exception) { removePeer(peer) }
     }
 
     private fun sendSpeaker(peer: Peer) {
-        writeEncryptedControl(peer, SPEAKER) { it.writeUTF(currentSpeaker) }
+        try { writeEncryptedControl(peer, SPEAKER) { it.writeUTF(currentSpeaker) } }
+        catch (_: Exception) { removePeer(peer) }
     }
 
     private fun broadcastSpeaker() {
