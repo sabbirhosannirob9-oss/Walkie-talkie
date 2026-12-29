@@ -1,5 +1,5 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="#08111F" />
+    <item android:drawable="@color/walkie_launcher_background" />
     <item
         android:width="128dp"
         android:height="128dp"

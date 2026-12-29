@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.WalkieTalkie" parent="android:style/Theme.Material.Light.NoActionBar">
+    <style name="Theme.WalkieTalkie.Base" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#48E6D0</item>
         <item name="android:statusBarColor">#08111F</item>
@@ -9,4 +9,5 @@
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowBackground">@drawable/walkie_splash</item>
     </style>
+    <style name="Theme.WalkieTalkie" parent="@style/Theme.WalkieTalkie.Base" />
 </resources>
