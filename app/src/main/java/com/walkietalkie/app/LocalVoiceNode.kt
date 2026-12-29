@@ -56,6 +56,12 @@ class LocalVoiceNode(
         private const val AUDIO_OPUS = 18
         private const val PRIVATE_AUDIO_OPUS = 19
         private const val MESH_AUDIO = 1
+        private const val MESH_FLOOR_REQUEST = 2
+        private const val MESH_FLOOR_GRANTED = 3
+        private const val MESH_FLOOR_RELEASE = 4
+        private const val MESH_SPEAKER = 5
+        private const val MESH_JOIN = 6
+        private const val MESH_ROSTER = 7
         const val MAX_ROOM_MEMBERS = 50
     }
 
@@ -76,8 +82,7 @@ class LocalVoiceNode(
         privateCallListener = onPrivateCallEvent
         if (ready.get()) {
             statusListener("Connected · $roomName")
-            roomListener(if (hosting) listOf("Host") + peers.filter { it.joined }.map { it.name }
-                else emptyList(), currentSpeaker)
+            roomListener(if (hosting || meshOnly) meshRoster else emptyList(), currentSpeaker)
         }
     }
 
@@ -95,7 +100,10 @@ class LocalVoiceNode(
     private val meshAudioEnabled = AtomicBoolean(false)
     private val meshTransport = MeshOverlayTransport(
         onMessage = ::onMeshMessage,
-        onStatus = { message -> statusListener(message) }
+        onStatus = { message ->
+            statusListener(message)
+            if (message.startsWith("Mesh peer connected")) sendMeshJoin()
+        }
     )
     @Volatile private var roomCrypto: RoomCrypto? = null
     @Volatile private var pairingCrypto: RoomCrypto? = null
@@ -117,6 +125,9 @@ class LocalVoiceNode(
     @Volatile private var privateCaller = ""
     @Volatile private var privateTarget = ""
     @Volatile private var pendingCaller = ""
+    @Volatile private var meshOnly = false
+    @Volatile private var meshRoster: List<String> = emptyList()
+    private val meshMembers = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     fun isReady(): Boolean = ready.get()
     fun isHostingRoom(): Boolean = hosting
@@ -129,6 +140,25 @@ class LocalVoiceNode(
         statusListener(if (enabled) "Mesh audio enabled · all speakers must join the same mesh" else "Direct host audio enabled")
     }
     fun isMeshAudioEnabled(): Boolean = meshAudioEnabled.get()
+    fun isMeshOnly(): Boolean = meshOnly
+
+    fun joinMeshRoom(name: String, code: String) {
+        val clientCrypto = RoomCrypto.fromInviteCode(code)
+        if (!running.compareAndSet(false, true)) return
+        pairingCrypto = clientCrypto
+        inviteCode = code.replace("-", "").replace(" ", "").uppercase()
+        hosting = false
+        meshOnly = true
+        displayName = name.trim().ifBlank { "Guest" }.take(24)
+        roomName = "MESH CHANNEL"
+        currentSpeaker = ""
+        meshRoster = emptyList()
+        meshAudioEnabled.set(true)
+        playback = PcmJitterPlayer()
+        meshTransport.start(inviteCode)
+        ready.set(true)
+        statusListener("Joined mesh channel · connect to a nearby mesh peer")
+    }
 
     /** Start a host-routed one-to-one private voice session with a room member. */
     fun requestPrivateCall(memberName: String) {
@@ -182,6 +212,7 @@ class LocalVoiceNode(
         if (!running.compareAndSet(false, true)) return
         playback = PcmJitterPlayer()
         hosting = true
+        meshOnly = false
         roomName = channel.trim().ifBlank { "OPEN CHANNEL" }
         displayName = "Host"
         val createdRoomCrypto = RoomCrypto.createHost()
@@ -230,6 +261,7 @@ class LocalVoiceNode(
         meshTransport.start(inviteCode)
         playback = PcmJitterPlayer()
         hosting = false
+        meshOnly = false
         lastHostIp = hostIp
         lastHostPort = port
         displayName = name.trim().ifBlank { "Guest" }.take(24)
@@ -379,9 +411,14 @@ class LocalVoiceNode(
             broadcastSpeaker()
             return true
         }
-        val peer = client ?: return false
-        clientHasFloor = false
-        sendControl(peer, FLOOR_REQUEST)
+        if (meshAudioEnabled.get()) {
+            clientHasFloor = false
+            sendMeshControl(MESH_FLOOR_REQUEST) { it.writeUTF(displayName) }
+        } else {
+            val peer = client ?: return false
+            clientHasFloor = false
+            sendControl(peer, FLOOR_REQUEST)
+        }
         val until = System.currentTimeMillis() + 4500
         while (running.get() && talking.get() && !clientHasFloor &&
             System.currentTimeMillis() < until) Thread.sleep(40)
@@ -397,6 +434,9 @@ class LocalVoiceNode(
                 }
             }
             broadcastSpeaker()
+        } else if (meshAudioEnabled.get()) {
+            clientHasFloor = false
+            sendMeshControl(MESH_FLOOR_RELEASE) { it.writeUTF(displayName) }
         } else {
             clientHasFloor = false
             client?.let { sendControl(it, FLOOR_RELEASE) }
@@ -428,10 +468,95 @@ class LocalVoiceNode(
                     playback?.offer(samples)
                     voiceListener(samples)
                 }
+                MESH_JOIN -> {
+                    if (!hosting) return
+                    val requested = input.readUTF().take(24).ifBlank { "Guest" }
+                    val used = meshMembers.filterKeys { it != originId }.values.toSet() +
+                        peers.filter { it.joined }.map { it.name }.toSet() + "Host"
+                    var assigned = requested
+                    var suffix = 2
+                    while (assigned in used) {
+                        val ending = " ($suffix)"
+                        assigned = requested.take(24 - ending.length) + ending
+                        suffix++
+                    }
+                    meshMembers[originId] = assigned
+                    broadcastMeshRoster()
+                }
+                MESH_FLOOR_REQUEST -> {
+                    if (!hosting) return
+                    input.readUTF()
+                    val member = meshMembers[originId] ?: return
+                    if (currentSpeaker.isEmpty()) {
+                        currentSpeaker = member
+                        sendMeshControl(MESH_FLOOR_GRANTED) { it.writeUTF(member) }
+                        broadcastSpeaker()
+                    }
+                }
+                MESH_FLOOR_GRANTED -> {
+                    if (hosting) return
+                    val member = input.readUTF()
+                    if (member == displayName) {
+                        clientHasFloor = true
+                        statusListener("You have the mesh floor · speak now")
+                    }
+                }
+                MESH_FLOOR_RELEASE -> {
+                    if (!hosting) return
+                    input.readUTF()
+                    val member = meshMembers[originId] ?: return
+                    if (currentSpeaker == member) {
+                        currentSpeaker = ""
+                        broadcastSpeaker()
+                    }
+                }
+                MESH_SPEAKER -> {
+                    if (hosting) return
+                    currentSpeaker = input.readUTF()
+                    roomListener(meshRoster, currentSpeaker)
+                }
+                MESH_ROSTER -> {
+                    if (hosting) return
+                    val count = input.readInt().coerceIn(1, MAX_ROOM_MEMBERS)
+                    val names = ArrayList<String>(count)
+                    repeat(count) {
+                        val id = input.readUTF()
+                        val name = input.readUTF()
+                        names.add(name)
+                        if (id == meshTransport.nodeId()) displayName = name
+                    }
+                    currentSpeaker = input.readUTF()
+                    roomName = input.readUTF()
+                    meshRoster = names
+                    roomListener(names, currentSpeaker)
+                }
             }
         } catch (_: Exception) {
             statusListener("Dropped invalid mesh voice packet")
         }
+    }
+
+    private fun sendMeshControl(type: Int, writePayload: (DataOutputStream) -> Unit = {}) {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out -> out.writeByte(type); writePayload(out) }
+        meshTransport.broadcast(bytes.toByteArray())
+    }
+
+    private fun sendMeshJoin() {
+        if (running.get() && ready.get()) sendMeshControl(MESH_JOIN) { it.writeUTF(displayName) }
+    }
+
+    private fun broadcastMeshRoster() {
+        if (!hosting) return
+        val names = (listOf("Host") + peers.filter { it.joined }.map { it.name } + meshMembers.values).distinct()
+        meshRoster = names
+        sendMeshControl(MESH_ROSTER) {
+            it.writeInt(meshMembers.size)
+            meshMembers.forEach { (id, name) -> it.writeUTF(id); it.writeUTF(name) }
+            it.writeUTF(currentSpeaker)
+            it.writeUTF(roomName)
+        }
+        roomListener(names, currentSpeaker)
     }
 
     private fun sendAudio(bytes: ByteArray) {
@@ -857,7 +982,7 @@ class LocalVoiceNode(
     }
 
     private fun sendRoster(peer: Peer) {
-        val names = listOf("Host") + peers.filter { it.joined }.map { it.name }
+        val names = (listOf("Host") + peers.filter { it.joined }.map { it.name } + meshMembers.values).distinct()
         try {
             writeEncryptedControl(peer, ROSTER) {
                 it.writeInt(names.size)
@@ -874,13 +999,16 @@ class LocalVoiceNode(
 
     private fun broadcastSpeaker() {
         peers.filter { it.joined }.forEach { sendSpeaker(it) }
+        sendMeshControl(MESH_SPEAKER) { it.writeUTF(currentSpeaker) }
         publishRoom()
     }
 
     private fun publishRoom() {
-        val names = listOf("Host") + peers.filter { it.joined }.map { it.name }
+        val names = (listOf("Host") + peers.filter { it.joined }.map { it.name } + meshMembers.values).distinct()
+        meshRoster = names
         roomListener(names, currentSpeaker)
         peers.filter { it.joined }.forEach { sendRoster(it) }
+        broadcastMeshRoster()
     }
 
     private fun removePeer(peer: Peer) {
@@ -985,6 +1113,9 @@ class LocalVoiceNode(
         reconnecting.set(false)
         meshTransport.stop()
         meshAudioEnabled.set(false)
+        meshOnly = false
+        meshMembers.clear()
+        meshRoster = emptyList()
         roomCrypto = null
         pairingCrypto = null
         inviteCode = ""
