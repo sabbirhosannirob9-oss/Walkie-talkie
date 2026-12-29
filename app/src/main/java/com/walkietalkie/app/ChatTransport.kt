@@ -16,7 +16,7 @@ class ChatTransport(
     private val onMessage: (Message) -> Unit,
     private val onStatus: (String) -> Unit
 ) {
-    data class Message(val sender: String, val kind: Int, val fileName: String, val payload: ByteArray, val receivedAt: Long = System.currentTimeMillis())
+    data class Message(val sender: String, val kind: Int, val fileName: String, val payload: ByteArray, val receivedAt: Long = System.currentTimeMillis(), val replyToSender: String = "", val replyToText: String = "")
 
     companion object {
         const val PORT = 47894
@@ -108,9 +108,9 @@ class ChatTransport(
         }
     }
 
-    fun send(kind: Int, fileName: String, payload: ByteArray): Boolean {
+    fun send(kind: Int, fileName: String, payload: ByteArray, replyTo: Message? = null): Boolean {
         if (!running.get() || payload.size > MAX_PAYLOAD || kind !in TEXT..VOICE) return false
-        val message = Message(displayName, kind, fileName.take(120), payload)
+        val message = Message(displayName, kind, fileName.take(120), payload, replyToSender = replyTo?.sender.orEmpty(), replyToText = replyTo?.let { previewText(it) }.orEmpty())
         if (hosting) {
             onMessage(message)
             broadcast(message, null)
@@ -125,6 +125,8 @@ class ChatTransport(
         return true
     }
 
+    private fun previewText(message: Message): String = when (message.kind) { TEXT -> String(message.payload, Charsets.UTF_8).take(180); IMAGE -> "Photo"; VOICE -> "Voice note"; else -> "Message" }
+
     private fun readLoop(socket: Socket, fromPeer: Boolean, authenticatedName: String = "") {
         try {
             val input = DataInputStream(socket.getInputStream())
@@ -132,12 +134,14 @@ class ChatTransport(
                 val kind = input.readInt()
                 val sender = input.readUTF().take(80)
                 val name = input.readUTF().take(120)
+                val replySender = input.readUTF().take(80)
+                val replyText = input.readUTF().take(180)
                 val size = input.readInt()
                 if (kind !in TEXT..VOICE || size !in 0..MAX_PAYLOAD) break
                 val bytes = ByteArray(size)
                 input.readFully(bytes)
                 val safeSender = if (hosting) authenticatedName else sender
-                val message = Message(safeSender, kind, name, bytes)
+                val message = Message(safeSender, kind, name, bytes, replyToSender = replySender, replyToText = replyText)
                 if (hosting) {
                     if (safeSender !in allowedMembers) break
                     onMessage(message)
@@ -174,6 +178,8 @@ class ChatTransport(
             out.writeInt(message.kind)
             out.writeUTF(message.sender)
             out.writeUTF(message.fileName)
+            out.writeUTF(message.replyToSender.take(80))
+            out.writeUTF(message.replyToText.take(180))
             out.writeInt(message.payload.size)
             out.write(message.payload)
             out.flush()
