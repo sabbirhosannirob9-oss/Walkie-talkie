@@ -433,6 +433,7 @@ class LocalVoiceNode(
 
     private fun sendAudio(bytes: ByteArray) {
         if (!privateCallActive && meshAudioEnabled.get()) {
+            if (hosting && !hostHasFloor || !hosting && !clientHasFloor) return
             if (meshTransport.peerCount() == 0) {
                 statusListener("Mesh audio has no connected relay peers")
                 return
