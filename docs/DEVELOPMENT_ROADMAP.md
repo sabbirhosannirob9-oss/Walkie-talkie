@@ -16,10 +16,10 @@
 | 4 | Push-to-talk floor control: one active speaker | Host-authoritative grant/release added; CI/device verification pending |
 | 5 | Private one-to-one voice calls | Host-routed full-duplex signaling/audio added; CI and multi-device tests pending |
 | 6 | Bounded PCM playback queue, echo/noise processing and audio tuning | Queue + platform AEC/NS hooks added; CI/device tuning pending |
-| 7 | Wi-Fi Direct discovery and peer connections | Planned |
+| 7 | Wi-Fi Direct discovery and peer connections | Initial controller/UI added: create group, discover peers, connect selected peer and route TCP voice through group owner; CI and multi-device verification pending |
 | 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Planned |
 | 9 | Pairing, identity, encrypted sessions and replay protection | Planned |
-| 10 | Android foreground service and screen-off/background operation | Microphone foreground service added; starts when hosting/joining, owns the voice node after UI closes, ongoing low-importance notification; CI and physical screen-off tests pending |
+| 10 | Android foreground service and screen-off/background operation | Microphone foreground service added; Activity can reattach to the service-owned voice node after reopening; CI and physical screen-off tests pending |
 | 11 | Premium responsive UI, accessibility and localization | Original SVG brand asset + native vector launcher/header icon added; broader UI/accessibility/localization work planned |
 | 12 | Multi-device tests, performance tuning, release build and APK | Planned |
 
@@ -54,3 +54,10 @@ A phase is complete only after code is committed and Android CI passes. Hotspot 
 - Android 13+ notification permission is requested together with microphone permission. If notification permission is denied, Android may limit where the foreground-service notification is shown, but the service still must comply with system foreground-service rules.
 - Physical verification is still required on Android 10 and newer, including screen-off audio, app swipe-away, notification visibility, and vendor battery-management behavior. Force-stop and revoked microphone permission cannot be bypassed.
 - LAN discovery/advertising is currently Activity-owned; manual host-IP joining remains the fallback when the UI is not active.
+
+
+## Wi-Fi Direct implementation progress
+- Added `WifiDirectController` around Android `WifiP2pManager`: receiver registration, peer discovery, group creation, peer connect, and group-owner connection info.
+- Added optional Wi-Fi Direct hardware declaration and Nearby devices (Android 13+) / Location (Android 6–12) runtime permission checks.
+- Main screen now exposes create-group and discover/connect actions. Once the group forms, the group owner starts the local TCP room and a client joins using the owner address.
+- This is still a first integration pass. Test on two physical devices, including Android 10, before marking complete. Devices without Wi-Fi Direct continue using Wi-Fi/hotspot + manual IP.
