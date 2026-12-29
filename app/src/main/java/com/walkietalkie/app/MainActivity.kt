@@ -93,7 +93,7 @@ class MainActivity : Activity() {
     private fun bindNodeCallbacks() {
         node.updateCallbacks(
             onStatus = { message ->
-                if (message.startsWith("Hosting ")) { if (getSharedPreferences("channel_settings", MODE_PRIVATE).getBoolean("public", true)) discovery.startAdvertising(roomName) else discovery.stopAdvertising() }
+                if (message.startsWith("Hosting ")) discovery.startAdvertising(roomName)
                 if (node.isReady()) meshDiscovery.startAdvertising(node.meshNodeId())
                 runOnUiThread {
                     status.text = message
@@ -273,23 +273,7 @@ class MainActivity : Activity() {
             if(hasAudioPermission()) { discovered.clear(); discoveredContainer.removeAllViews(); hostingRoom=true; WalkieTalkieService.start(this,node); node.startHost(roomName); status.text="Starting open channel · nearby phones can join" } else requestAudioPermission()
         }
         card(connect,"HOW IT WORKS · HOST","সব ফোন একই Wi-Fi বা একটি ফোনের হটস্পটে যুক্ত করুন। একটি ফোন Host হবে। অন্য ফোনে Nearby Channels খুলে চ্যানেলের নাম চাপলেই যুক্ত হবে—IP বা invite code লাগবে না।")
-        section(connect,"CHANNEL PRIVACY")
-        val channelVisibilitySwitch = Switch(this).apply {
-            text = "Public channel · discoverable nearby"
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            isChecked = getSharedPreferences("channel_settings", MODE_PRIVATE).getBoolean("public", true)
-            setPadding(3, 10, 3, 10)
-            setOnCheckedChangeListener { _, isPublic ->
-                getSharedPreferences("channel_settings", MODE_PRIVATE).edit().putBoolean("public", isPublic).apply()
-                if (node.isHostingRoom()) {
-                    if (isPublic) { discovery.startAdvertising(roomName); status.text = "Public open channel · visible nearby" }
-                    else { discovery.stopAdvertising(); status.text = "Discovery hidden · turn Public on to allow nearby joining" }
-                } else status.text = if (isPublic) "Public open mode selected" else "Nearby discovery hidden"
-            }
-        }
-        connect.addView(channelVisibilitySwitch)
-        card(connect,"HOW IT WORKS · PRIVACY","চ্যানেল এখন উন্মুক্ত। একই স্থানীয় Wi-Fi বা হটস্পটে থাকা ফোন Nearby Channels থেকে সরাসরি যুক্ত হতে পারবে।")
+        card(connect,"OPEN CHANNEL","চ্যানেল সবসময় উন্মুক্ত থাকবে। একই স্থানীয় Wi-Fi বা হটস্পটে থাকা ফোন Nearby Channels থেকে IP বা invite code ছাড়াই যুক্ত হতে পারবে।")
 
         section(connect,"DISPLAY NAME PRIVACY")
         val displayNamePublicSwitch = Switch(this).apply {
