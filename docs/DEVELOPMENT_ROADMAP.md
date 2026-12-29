@@ -17,7 +17,7 @@
 | 5 | Private one-to-one voice calls | Host-routed full-duplex signaling/audio added; CI and multi-device tests pending |
 | 6 | Opus voice compression, bounded playback queue, echo/noise processing and audio tuning | 16 kHz mono Opus VOIP codec, per-peer negotiation and PCM fallback wired for room/private audio; exact 40 ms capture framing and protocol version check added; codec unit/CI/device quality tests pending |
 | 7 | Wi-Fi Direct discovery and peer connections | Initial controller/UI added: create group, discover peers, connect selected peer and route TCP voice through group owner; Android 6–12 discovery now checks that Location services are enabled; CI and multi-device verification pending |
-| 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Encrypted TCP peer overlay on port 47892, manual neighbor connection, 8-hop broadcast forwarding, duplicate suppression and multi-hop integration test added; PTT requests/grants and audio now traverse the mesh overlay; host remains the floor arbiter, while network reachability and real-device validation remain outstanding |
+| 8 | Secure multi-hop mesh relay with hop limits and duplicate suppression | Encrypted TCP peer overlay on port 47892, manual neighbor connection, UDP nearby-peer discovery on port 47893, 8-hop broadcast forwarding, duplicate suppression and multi-hop integration test added; PTT requests/grants and audio traverse the mesh overlay; host remains the floor arbiter, while network reachability and real-device validation remain outstanding |
 | 9 | Pairing, identity, encrypted sessions and replay protection | 128-bit invite-code challenge-response, domain-separated proof/session keys, per-connection AES-GCM audio/control encryption, authenticated packet types and monotonic anti-replay counters added; device identity verification and end-to-end encryption remain planned |
 | 10 | Android foreground service and screen-off/background operation | Microphone foreground service added; Activity can reattach to the service-owned voice node after reopening; CI and physical screen-off tests pending |
 | 11 | Premium responsive UI, accessibility and localization | Original SVG brand source plus native VectorDrawable icons added for Wi-Fi Direct, search, host/radio, join, private call, call end and PTT microphone; broader UI/accessibility/localization work planned |
@@ -25,7 +25,7 @@
 
 ## Current technical limits
 - The base room-control transport remains host-and-spoke TCP with negotiated 16 kHz mono Opus or PCM fallback. The new mesh overlay carries PCM voice frames across directly connected/relaying peers with per-link AES-GCM; the host arbitrates PTT through mesh-relayed control packets; mesh-only join is implemented, but same-LAN reachability, relay stability and device-scale validation remain outstanding. Wi-Fi Direct multi-hop group formation is not supported by this overlay.
-- UDP broadcast discovery may be blocked by hotspot/AP client isolation.
+- UDP broadcast discovery for rooms (47891) and mesh peers (47893) may be blocked by hotspot/AP client isolation. Mesh discovery only lists peers; the user must tap a peer to connect. It does not automatically connect to every discovered device.
 - The host controls the speaker floor; clients request permission before sending voice. This is a simple first-come grant, not a priority queue.
 - The 50-device cap is only a configured admission limit, not a tested performance guarantee.
 - The room protocol sends a version number during JOIN; clients with a mismatched protocol are rejected with an update message.
@@ -67,3 +67,10 @@ A phase is complete only after code is committed and Android CI passes. Hotspot 
 - Added optional Wi-Fi Direct hardware declaration and Nearby devices (Android 13+) / Location (Android 6–12) runtime permission checks.
 - Main screen now exposes create-group and discover/connect actions. Once the group forms, the group owner starts the local TCP room and a client joins using the owner address.
 - This is still a first integration pass. Test on two physical devices, including Android 10, before marking complete. Devices without Wi-Fi Direct continue using Wi-Fi/hotspot + manual IP.
+
+
+## Nearby mesh peer discovery
+- Added best-effort UDP broadcast discovery on port 47893. Active channel nodes advertise their mesh node ID and TCP mesh port; nearby nodes show discovered IP addresses in the mesh section.
+- Discovery never broadcasts the invite secret and never auto-connects. The user taps a discovered peer; the existing encrypted invite-code handshake still authenticates the mesh link.
+- Discovery runs while the app UI is active. It stops scanning/advertising when the Activity pauses and restarts advertising on resume if a channel remains active. Manual IP entry remains available when broadcasts are blocked.
+- Physical tests are still required across Android versions, Wi-Fi hotspots and Wi-Fi Direct networks.
