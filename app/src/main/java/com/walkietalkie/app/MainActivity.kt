@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private lateinit var speakerText: TextView
     private lateinit var addressInput: EditText
     private lateinit var inviteCodeInput: EditText
+    private lateinit var inviteCodeText: TextView
     private val roomName = "OPEN CHANNEL"
     private var hostingRoom = false
     private val discovered = LinkedHashMap<String, LanDiscovery.DiscoveredRoom>()
@@ -79,6 +80,9 @@ class MainActivity : Activity() {
                 if (message.startsWith("Hosting ")) discovery.startAdvertising(roomName)
                 runOnUiThread {
                     status.text = message
+                    val code = node.currentInviteCode()
+                    inviteCodeText.visibility = if (node.isHostingRoom() && code.isNotBlank()) android.view.View.VISIBLE else android.view.View.GONE
+                    inviteCodeText.text = if (code.isNotBlank()) "CHANNEL INVITE  ·  $code\nLong-press to copy" else ""
                     talkButton.isEnabled = node.isReady()
                     talkButton.alpha = if (talkButton.isEnabled) 1f else 0.45f
                 }
@@ -161,6 +165,23 @@ class MainActivity : Activity() {
             } else false
         }
         root.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 28 })
+        inviteCodeText = TextView(this).apply {
+            textSize = 13f
+            setTextColor(accent)
+            setPadding(16, 12, 16, 12)
+            setBackgroundColor(panel)
+            visibility = android.view.View.GONE
+            setOnLongClickListener {
+                val code = node.currentInviteCode()
+                if (code.isNotBlank()) {
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Channel invite code", code))
+                    Toast.makeText(this@MainActivity, "Invite code copied", Toast.LENGTH_SHORT).show()
+                    true
+                } else false
+            }
+        }
+        root.addView(inviteCodeText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
 
         root.addView(sectionTitle("CHANNEL MEMBERS"))
         rosterText = TextView(this).apply {
