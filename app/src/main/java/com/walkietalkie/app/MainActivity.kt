@@ -42,7 +42,15 @@ class MainActivity : Activity() {
             onRoomFound = { room -> runOnUiThread { addDiscoveredRoom(room) } },
             onStatus = { message -> runOnUiThread { if (!node.isReady()) status.text = message } }
         )
-        node = LocalVoiceNode(
+        node = WalkieTalkieService.currentNode() ?: LocalVoiceNode()
+        render()
+        bindNodeCallbacks()
+        requestAudioPermission()
+    }
+
+
+    private fun bindNodeCallbacks() {
+        node.updateCallbacks(
             onStatus = { message ->
                 if (message.startsWith("Hosting ")) discovery.startAdvertising(roomName)
                 runOnUiThread {
@@ -72,8 +80,6 @@ class MainActivity : Activity() {
                 }
             }
         )
-        render()
-        requestAudioPermission()
     }
 
     private fun render() {
