@@ -216,12 +216,12 @@ internal class MeshOverlayTransport(
 
     private fun enqueue(peer: Peer, plainPacket: ByteArray, control: Boolean) {
         val frame = QueuedFrame(plainPacket, control)
-        if (peer.outbound.offer(frame)) return
-        val oldestAudio = peer.outbound.firstOrNull { !it.control }
+        if (peer.outboundQueue.offer(frame)) return
+        val oldestAudio = peer.outboundQueue.firstOrNull { !it.control }
         if (oldestAudio != null) {
-            peer.outbound.remove(oldestAudio)
+            peer.outboundQueue.remove(oldestAudio)
         } else if (control) {
-            peer.outbound.poll()
+            peer.outboundQueue.poll()
         } else {
             return
         }
@@ -261,7 +261,7 @@ internal class MeshOverlayTransport(
         val crypto: RoomCrypto,
         val outbound: Boolean
     ) {
-        val outbound = ArrayBlockingQueue<QueuedFrame>(24)
+        val outboundQueue = ArrayBlockingQueue<QueuedFrame>(24)
         fun close() { try { socket.close() } catch (_: Exception) {} }
     }
 }
