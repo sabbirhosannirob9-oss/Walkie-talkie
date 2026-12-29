@@ -15,6 +15,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.Switch
 import android.net.wifi.p2p.WifiP2pDevice
 import java.net.NetworkInterface
 
@@ -37,6 +38,8 @@ class MainActivity : Activity() {
     private lateinit var addressInput: EditText
     private lateinit var inviteCodeInput: EditText
     private lateinit var inviteCodeText: TextView
+    private lateinit var meshPeerInput: EditText
+    private lateinit var meshStatusText: TextView
     private val roomName = "OPEN CHANNEL"
     private var hostingRoom = false
     private val discovered = LinkedHashMap<String, LanDiscovery.DiscoveredRoom>()
@@ -220,6 +223,50 @@ class MainActivity : Activity() {
         root.addView(p2pScan, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
         wifiDirectContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(wifiDirectContainer)
+
+        root.addView(sectionTitle("MULTI-HOP MESH RELAY"))
+        val meshInfo = TextView(this).apply {
+            text = "Connect nearby phones by their local IP. Each phone can forward encrypted voice packets up to 8 hops. All members must still be connected to the same channel host for PTT permission."
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setPadding(12, 8, 12, 12)
+        }
+        root.addView(meshInfo)
+        meshPeerInput = EditText(this).apply {
+            hint = "Mesh peer IP address"
+            setHintTextColor(Color.GRAY)
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setSingleLine(true)
+            setPadding(16, 14, 16, 14)
+            setBackgroundColor(panel)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        root.addView(meshPeerInput)
+        val meshConnect = actionButton("CONNECT MESH PEER", R.drawable.ic_link)
+        meshConnect.setOnClickListener {
+            node.connectMeshPeer(meshPeerInput.text.toString())
+            meshStatusText.text = "Connecting · port 47892"
+        }
+        root.addView(meshConnect, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
+        val meshToggle = Switch(this).apply {
+            text = "Use mesh for channel audio"
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setPadding(4, 10, 4, 10)
+            setOnCheckedChangeListener { _, enabled ->
+                node.setMeshAudioEnabled(enabled)
+                if (enabled) Toast.makeText(this@MainActivity, "Every speaking/listening member must connect to the mesh", Toast.LENGTH_LONG).show()
+            }
+        }
+        root.addView(meshToggle)
+        meshStatusText = TextView(this).apply {
+            text = "Mesh relay idle · connect after joining a channel"
+            textSize = 12f
+            setTextColor(accent)
+            setPadding(4, 6, 4, 10)
+        }
+        root.addView(meshStatusText)
 
         root.addView(sectionTitle("WI-FI / HOTSPOT NETWORK"))
         val host = actionButton("START A CHANNEL  ·  HOST", R.drawable.ic_radio)
