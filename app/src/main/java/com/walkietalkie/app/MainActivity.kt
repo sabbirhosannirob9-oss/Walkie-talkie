@@ -15,6 +15,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.net.wifi.p2p.WifiP2pDevice
 import java.net.NetworkInterface
 
 class MainActivity : Activity() {
@@ -26,6 +27,8 @@ class MainActivity : Activity() {
     private lateinit var discovery: LanDiscovery
     private lateinit var talkButton: Button
     private lateinit var discoveredContainer: LinearLayout
+    private lateinit var wifiDirectContainer: LinearLayout
+    private lateinit var wifiDirect: WifiDirectController
     private lateinit var rosterText: TextView
     private lateinit var memberActions: LinearLayout
     private lateinit var nameInput: EditText
@@ -44,6 +47,25 @@ class MainActivity : Activity() {
         )
         node = WalkieTalkieService.currentNode() ?: LocalVoiceNode()
         hostingRoom = node.isHostingRoom()
+        wifiDirect = WifiDirectController(
+            this,
+            onPeers = { peers -> runOnUiThread { showWifiDirectPeers(peers) } },
+            onConnection = { isOwner, ownerAddress ->
+                runOnUiThread {
+                    if (!node.isReady()) {
+                        if (isOwner) {
+                            hostingRoom = true
+                            WalkieTalkieService.start(this, node)
+                            node.startHost(roomName)
+                            status.text = "Wi-Fi Direct group ready · starting channel"
+                        } else if (ownerAddress.isNotBlank()) {
+                            connectToRoom(ownerAddress)
+                        } else status.text = "Wi-Fi Direct connected, but host address is unavailable"
+                    }
+                }
+            },
+            onStatus = { message -> runOnUiThread { status.text = message } }
+        )
         render()
         bindNodeCallbacks()
         requestAudioPermission()
@@ -148,7 +170,22 @@ class MainActivity : Activity() {
         }
         root.addView(speakerText)
 
-        root.addView(sectionTitle("YOUR NETWORK"))
+        root.addView(sectionTitle("WI-FI DIRECT · NO ROUTER REQUIRED"))
+        val p2pHost = actionButton("CREATE WI-FI DIRECT GROUP")
+        p2pHost.setOnClickListener {
+            if (hasAudioPermission()) wifiDirect.createGroup() else requestAudioPermission()
+        }
+        root.addView(p2pHost)
+        val p2pScan = actionButton("FIND WI-FI DIRECT DEVICES")
+        p2pScan.setOnClickListener {
+            wifiDirectContainer.removeAllViews()
+            wifiDirect.discover()
+        }
+        root.addView(p2pScan, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
+        wifiDirectContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(wifiDirectContainer)
+
+        root.addView(sectionTitle("WI-FI / HOTSPOT NETWORK"))
         val host = actionButton("START A CHANNEL  ·  HOST")
         host.setOnClickListener {
             if (hasAudioPermission()) {
@@ -272,6 +309,24 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
+    private fun showWifiDirectPeers(peers: List<WifiP2pDevice>) {
+        wifiDirectContainer.removeAllViews()
+        if (peers.isEmpty()) {
+            wifiDirectContainer.addView(TextView(this).apply {
+                text = "No Wi-Fi Direct devices found. Keep the other phone's discovery screen open."
+                textSize = 12f
+                setTextColor(Color.LTGRAY)
+                setPadding(8, 10, 8, 10)
+            })
+            return
+        }
+        peers.forEach { device ->
+            val item = actionButton(device.deviceName + "  ·  CONNECT")
+            item.setOnClickListener { wifiDirect.connect(device) }
+            wifiDirectContainer.addView(item, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
+        }
+    }
+
     private fun addDiscoveredRoom(room: LanDiscovery.DiscoveredRoom) {
         val key = "${room.hostAddress}:${room.tcpPort}"
         if (discovered.containsKey(key)) return
@@ -360,6 +415,12 @@ class MainActivity : Activity() {
         val missing = mutableListOf<String>()
         if (!hasAudioPermission()) missing.add(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED
+        ) missing.add(Manifest.permission.NEARBY_WIFI_DEVICES)
+        if (Build.VERSION.SDK_INT in 23..32 &&
+            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+        ) missing.add(Manifest.permission.ACCESS_FINE_LOCATION)
+        if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) missing.add(Manifest.permission.POST_NOTIFICATIONS)
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 41)
@@ -377,6 +438,16 @@ class MainActivity : Activity() {
                 Toast.LENGTH_LONG
             ).show()
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::wifiDirect.isInitialized) wifiDirect.register()
+    }
+
+    override fun onPause() {
+        if (::wifiDirect.isInitialized) wifiDirect.unregister()
+        super.onPause()
     }
 
     override fun onDestroy() {
