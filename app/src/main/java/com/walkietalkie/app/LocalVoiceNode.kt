@@ -27,7 +27,9 @@ class LocalVoiceNode(
 ) {
     companion object {
         private const val PORT = 47890
-        private const val PROTOCOL_VERSION = 2
+        private const val PROTOCOL_VERSION = 3
+        private const val AUTH_CHALLENGE = 20
+        private const val AUTH_OK = 21
         private const val SAMPLE_RATE = 16000
         private const val FRAME_SAMPLES = 640
         private const val MAX_FRAME_BYTES = FRAME_SAMPLES * 2
@@ -85,6 +87,8 @@ class LocalVoiceNode(
     @Volatile private var lastHostPort: Int = PORT
     @Volatile private var playback: PcmJitterPlayer? = null
     private val opusCodec = OpusAudioCodec()
+    @Volatile private var roomCrypto: RoomCrypto? = null
+    @Volatile private var inviteCode: String = ""
     private val floorLock = Any()
     @Volatile private var server: ServerSocket? = null
     @Volatile private var client: Peer? = null
@@ -106,6 +110,7 @@ class LocalVoiceNode(
     fun isReady(): Boolean = ready.get()
     fun isHostingRoom(): Boolean = hosting
     fun currentRoomName(): String = roomName
+    fun currentInviteCode(): String = RoomCrypto.formatInviteCode(inviteCode)
 
     /** Start a host-routed one-to-one private voice session with a room member. */
     fun requestPrivateCall(memberName: String) {
@@ -165,13 +170,16 @@ class LocalVoiceNode(
         hosting = true
         roomName = channel.trim().ifBlank { "OPEN CHANNEL" }
         displayName = "Host"
+        val createdRoomCrypto = RoomCrypto.createHost()
+        roomCrypto = createdRoomCrypto.first
+        inviteCode = createdRoomCrypto.second
         executor.execute {
             try {
                 val socketServer = ServerSocket(PORT)
                 server = socketServer
                 ready.set(true)
                 publishRoom()
-                statusListener("Hosting $roomName · port $PORT")
+                statusListener("Hosting $roomName · port $PORT · invite ${RoomCrypto.formatInviteCode(inviteCode)}")
                 while (running.get()) {
                     val socket = socketServer.accept()
                     socket.tcpNoDelay = true
@@ -196,8 +204,11 @@ class LocalVoiceNode(
         }
     }
 
-    fun joinHost(hostIp: String, port: Int = PORT, name: String = "Guest") {
+    fun joinHost(hostIp: String, port: Int = PORT, name: String = "Guest", code: String) {
+        val clientCrypto = RoomCrypto.fromInviteCode(code)
         if (!running.compareAndSet(false, true)) return
+        roomCrypto = clientCrypto
+        inviteCode = code.replace("-", "").replace(" ", "").uppercase()
         playback = PcmJitterPlayer()
         hosting = false
         lastHostIp = hostIp
@@ -217,6 +228,8 @@ class LocalVoiceNode(
                     peer.output.writeBoolean(opusCodec.isAvailable)
                     peer.output.flush()
                 }
+                authenticateClient(peer, clientCrypto)
+                peer.crypto = clientCrypto
                 readPeer(peer, false)
             } catch (e: Exception) {
                 ready.set(false)
@@ -409,6 +422,26 @@ class LocalVoiceNode(
         }
     }
 
+    private fun authenticateClient(peer: Peer, crypto: RoomCrypto) {
+        when (val type = peer.input.readInt()) {
+            REJECT -> throw IllegalStateException(peer.input.readUTF())
+            AUTH_CHALLENGE -> Unit
+            else -> throw IllegalStateException("Unexpected pairing response: $type")
+        }
+        val challenge = ByteArray(32)
+        peer.input.readFully(challenge)
+        val proof = crypto.createProof(challenge)
+        synchronized(peer.output) {
+            peer.output.write(proof)
+            peer.output.flush()
+        }
+        when (val result = peer.input.readInt()) {
+            AUTH_OK -> Unit
+            REJECT -> throw IllegalStateException(peer.input.readUTF())
+            else -> throw IllegalStateException("Pairing failed ($result)")
+        }
+    }
+
     private fun readPeer(peer: Peer, isHost: Boolean) {
         try {
             while (running.get() && !peer.socket.isClosed) {
@@ -471,11 +504,13 @@ class LocalVoiceNode(
                     PRIVATE_AUDIO, PRIVATE_AUDIO_OPUS -> {
                         val isOpus = type == PRIVATE_AUDIO_OPUS
                         val size = peer.input.readInt()
-                        val validSize = if (isOpus) size in 1..OpusAudioCodec.MAX_PACKET_BYTES
-                            else size in 2..MAX_FRAME_BYTES && size % 2 == 0
-                        if (!validSize) throw IllegalStateException("Invalid private audio frame")
-                        val payload = ByteArray(size)
-                        peer.input.readFully(payload)
+                        val validSize = if (isOpus) size in 29..(OpusAudioCodec.MAX_PACKET_BYTES + 28)
+                            else size in 30..(MAX_FRAME_BYTES + 28)
+                        if (!validSize) throw IllegalStateException("Invalid encrypted private audio frame")
+                        val encryptedPayload = ByteArray(size)
+                        peer.input.readFully(encryptedPayload)
+                        val payload = (if (isHost) peer.crypto else roomCrypto)?.decrypt(encryptedPayload)
+                            ?: throw IllegalStateException("Room encryption is not initialized")
                         val samples = if (isOpus) {
                             if (isHost) peer.opusDecoder?.decode(payload) else opusCodec.decode(payload)
                         } else bytesToSamples(payload)
@@ -507,6 +542,28 @@ class LocalVoiceNode(
                         }
                         val requestedName = peer.input.readUTF().trim().take(24).ifBlank { "Guest" }
                         val clientSupportsOpus = peer.input.readBoolean()
+                        val hostCrypto = roomCrypto ?: throw IllegalStateException("Room key unavailable")
+                        val challenge = hostCrypto.newChallenge()
+                        synchronized(peer.output) {
+                            peer.output.writeInt(AUTH_CHALLENGE)
+                            peer.output.write(challenge)
+                            peer.output.flush()
+                        }
+                        val proof = ByteArray(32)
+                        peer.input.readFully(proof)
+                        if (!hostCrypto.verifyProof(challenge, proof)) {
+                            synchronized(peer.output) {
+                                peer.output.writeInt(REJECT)
+                                peer.output.writeUTF("Invalid invite code")
+                                peer.output.flush()
+                            }
+                            throw IllegalStateException("Invalid invite code")
+                        }
+                        peer.crypto = RoomCrypto.fromInviteCode(inviteCode)
+                        synchronized(peer.output) {
+                            peer.output.writeInt(AUTH_OK)
+                            peer.output.flush()
+                        }
                         peer.useOpus = opusCodec.canEncode && clientSupportsOpus
                         peer.opusDecoder = if (peer.useOpus) OpusAudioCodec(encodeEnabled = false, decodeEnabled = true) else null
                         val usedNames = peers.filter { it.joined }.map { it.name }.toSet() + "Host"
@@ -531,11 +588,13 @@ class LocalVoiceNode(
                     AUDIO, AUDIO_OPUS -> {
                         val isOpus = type == AUDIO_OPUS
                         val size = peer.input.readInt()
-                        val validSize = if (isOpus) size in 1..OpusAudioCodec.MAX_PACKET_BYTES
-                            else size in 2..MAX_FRAME_BYTES && size % 2 == 0
-                        if (!validSize) throw IllegalStateException("Invalid audio frame")
-                        val payload = ByteArray(size)
-                        peer.input.readFully(payload)
+                        val validSize = if (isOpus) size in 29..(OpusAudioCodec.MAX_PACKET_BYTES + 28)
+                            else size in 30..(MAX_FRAME_BYTES + 28)
+                        if (!validSize) throw IllegalStateException("Invalid encrypted audio frame")
+                        val encryptedPayload = ByteArray(size)
+                        peer.input.readFully(encryptedPayload)
+                        val payload = (if (isHost) peer.crypto else roomCrypto)?.decrypt(encryptedPayload)
+                            ?: throw IllegalStateException("Room encryption is not initialized")
                         if (isHost) {
                             if (peer.floorGranted && currentSpeaker == peer.name) {
                                 if (isOpus) {
@@ -632,7 +691,8 @@ class LocalVoiceNode(
 
     private fun writeAudioPacket(peer: Peer, pcm: ByteArray, encoded: ByteArray?, private: Boolean) {
         val useOpus = peer.useOpus && encoded != null
-        val payload = if (useOpus) encoded!! else pcm
+        val plainPayload = if (useOpus) encoded!! else pcm
+        val payload = (peer.crypto ?: throw IllegalStateException("Peer encryption is not initialized")).encrypt(plainPayload)
         synchronized(peer.output) {
             peer.output.writeInt(when {
                 private && useOpus -> PRIVATE_AUDIO_OPUS
@@ -781,6 +841,8 @@ class LocalVoiceNode(
                         peer.output.writeBoolean(opusCodec.isAvailable)
                         peer.output.flush()
                     }
+                    authenticateClient(peer, roomCrypto ?: throw IllegalStateException("Room key unavailable"))
+                    peer.crypto = roomCrypto
                     connected = true
                     readPeer(peer, false)
                 } catch (_: Exception) {
@@ -805,6 +867,8 @@ class LocalVoiceNode(
     fun stop() {
         running.set(false)
         reconnecting.set(false)
+        roomCrypto = null
+        inviteCode = ""
         ready.set(false)
         talking.set(false)
         stopPrivateAudio()
@@ -833,6 +897,7 @@ class LocalVoiceNode(
     private class Peer(val socket: Socket) {
         val input = DataInputStream(socket.getInputStream())
         val output = DataOutputStream(socket.getOutputStream())
+        @Volatile var crypto: RoomCrypto? = null
         @Volatile var useOpus: Boolean = false
         @Volatile var opusDecoder: OpusAudioCodec? = null
         @Volatile var name: String = "Guest"
